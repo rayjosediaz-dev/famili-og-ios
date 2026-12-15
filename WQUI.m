@@ -1101,12 +1101,28 @@ CGFloat wq_content_bottom_inset(UIViewController *vc)
     return MAX((CGFloat)0, covered - vc.view.safeAreaInsets.bottom) + kAir;
 }
 
+// Reusable wallpaper for nested file browser tables, including empty folders.
+void wq_set_table_wallpaper(UITableView *table, UIView *wallpaper)
+{
+    if (!table || !wallpaper) return;
+    static const NSInteger kEmptyTag = 0x454d5054;
+    UIView *existing = [table.backgroundView viewWithTag:kEmptyTag];
+    if (existing) {
+        [existing removeFromSuperview];
+        existing.frame = wallpaper.bounds;
+        existing.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [wallpaper addSubview:existing];
+    }
+    table.backgroundColor = UIColor.clearColor;
+    table.backgroundView = wallpaper;
+}
+
 void wq_set_table_empty_state(UITableView *table, NSString *symbol, NSString *title, NSString *subtitle)
 {
     static const NSInteger kEmptyTag = 0x454d5054;   // "EMPT"
     UIView *empty = title.length ? wq_empty_state_view(symbol, title, subtitle) : nil;
     empty.tag = kEmptyTag;
-    if (!wq_prism_enabled()) {
+    if (!wq_prism_enabled() && table.backgroundView.tag != 0x50414E54) {
         table.backgroundView = empty;
         return;
     }
