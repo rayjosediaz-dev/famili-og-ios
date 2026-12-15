@@ -2149,7 +2149,7 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
         // Show the complete Itachi artwork, centered without aggressive cropping.
-        background.contentMode = UIViewContentModeScaleAspectFit;
+        background.contentMode = UIViewContentModeScaleAspectFill;
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -9366,6 +9366,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UIButton *_logoutButton;
     UILabel *_message;
     UILabel *_licenseInfo;
+    UIView *_licenseStatusRow;
+    UIView *_licenseStatusDot;
+    UILabel *_licenseStatusTitle;
     BOOL _authorized;
     BOOL _checking;
     NSTimer *_validationTimer;
@@ -9384,7 +9387,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
     _wallpaper = [UIImageView new];
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
     _wallpaper.backgroundColor = UIColor.blackColor;
     _wallpaper.clipsToBounds = YES;
     _wallpaper.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9412,14 +9415,15 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UILabel *heading = [UILabel new];
     _heading = heading;
     heading.textColor = UIColor.whiteColor;
-    heading.text = @"Acceso con key";
+    heading.text = @"JXR PANTHER";
     heading.font = [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle];
     heading.adjustsFontForContentSizeCategory = YES;
     heading.textAlignment = NSTextAlignmentCenter;
 
     UILabel *explain = [UILabel new];
     _explain = explain;
-    explain.text = @"Introduce tu licencia de ultimo-server para continuar.";
+    explain.text = @"";
+    explain.hidden = YES;
     explain.textColor = [UIColor colorWithWhite:0.94 alpha:1];
     explain.numberOfLines = 0;
     explain.textAlignment = NSTextAlignmentCenter;
@@ -9513,6 +9517,39 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _licenseInfo.numberOfLines = 0;
     _licenseInfo.textAlignment = NSTextAlignmentCenter;
     _licenseInfo.hidden = YES;
+    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightSemibold];
+    _licenseInfo.textColor = [UIColor colorWithRed:0.16 green:0.62 blue:1.0 alpha:1];
+
+    _licenseStatusDot = [UIView new];
+    _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
+    _licenseStatusDot.layer.cornerRadius = 5;
+    _licenseStatusDot.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [_licenseStatusDot.widthAnchor constraintEqualToConstant:10],
+        [_licenseStatusDot.heightAnchor constraintEqualToConstant:10]
+    ]];
+    CABasicAnimation *blink = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    blink.fromValue = @1.0;
+    blink.toValue = @0.2;
+    blink.duration = 0.85;
+    blink.autoreverses = YES;
+    blink.repeatCount = HUGE_VALF;
+    [_licenseStatusDot.layer addAnimation:blink forKey:@"pantherActivePulse"];
+
+    _licenseStatusTitle = [UILabel new];
+    _licenseStatusTitle.text = @"Key activa";
+    _licenseStatusTitle.textColor = UIColor.whiteColor;
+    _licenseStatusTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    UIStackView *statusLine = [[UIStackView alloc] initWithArrangedSubviews:@[_licenseStatusDot, _licenseStatusTitle]];
+    statusLine.axis = UILayoutConstraintAxisHorizontal;
+    statusLine.alignment = UIStackViewAlignmentCenter;
+    statusLine.spacing = 9;
+    UIStackView *statusColumn = [[UIStackView alloc] initWithArrangedSubviews:@[statusLine, _licenseInfo]];
+    statusColumn.axis = UILayoutConstraintAxisVertical;
+    statusColumn.alignment = UIStackViewAlignmentCenter;
+    statusColumn.spacing = 5;
+    _licenseStatusRow = statusColumn;
+    _licenseStatusRow.hidden = YES;
 
     for (UIButton *button in @[_activateButton, _pathButton, _saveRouteButton, _savedRoutesButton]) {
         button.backgroundColor = [UIColor colorWithRed:0.67 green:0.035 blue:0.08 alpha:0.96];
@@ -9522,7 +9559,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     }
     [_logoutButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, heading, explain, _keyField,
-                                                                           _activateButton, _licenseInfo, _routeField, _pathButton,
+                                                                           _activateButton, _licenseStatusRow, _routeField, _pathButton,
                                                                            _saveRouteButton, _savedRoutesButton, _logoutButton, _message]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
@@ -9563,6 +9600,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
     _gateCenter.active = YES;
+    // Place the login controls at the bottom, leaving the artwork visible above.
+    _gateCenter.constant = 150;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     __weak typeof(self) weakSelf = self;
@@ -9580,9 +9619,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    // Keep each artwork complete, like the folder route wallpaper.
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
-    _heading.text = authorized ? @"JXR PANTHER" : @"Acceso con key";
+    // Fill the display from top to bottom; crop peripheral scenery rather than letterbox.
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    _heading.text = @"JXR PANTHER";
     _gateIcon.hidden = authorized;
     _gateCenter.active = NO;
     _gateBottom.active = NO;
@@ -9621,7 +9660,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _savedRoutesButton.hidden = !yes;
     _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
-    _licenseInfo.hidden = !yes;
+    _licenseStatusRow.hidden = !yes;
     [self refreshLicenseCountdown];
     _message.text = message;
     _message.hidden = yes;
@@ -9672,31 +9711,39 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 {
     if (!_authorized) { _licenseInfo.text = nil; return; }
     if (_licensePermanent) {
-        _licenseInfo.text = @"Key: Permanente ∞";
+        _licenseStatusTitle.text = @"Key activa";
+        _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
+        _licenseInfo.text = @"Permanente ∞";
         return;
     }
     if (!_licenseHasExpiry || !_licenseExpiry) {
-        _licenseInfo.text = @"Key activa · vencimiento no disponible";
+        _licenseStatusTitle.text = @"Key activa";
+        _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
+        _licenseInfo.text = @"Vencimiento no disponible";
         return;
     }
     NSTimeInterval seconds = [_licenseExpiry timeIntervalSinceNow];
     if (seconds <= 0) {
-        _licenseInfo.text = @"Key vencida · 00:00:00";
+        _licenseStatusTitle.text = @"Key vencida";
+        _licenseStatusDot.backgroundColor = UIColor.systemRedColor;
+        _licenseInfo.text = @"00:00:00";
         _pathButton.enabled = NO;
         _saveRouteButton.enabled = NO;
         _savedRoutesButton.enabled = NO;
         if (!_checking) [self revalidate];
         return;
     }
+    _licenseStatusTitle.text = @"Key activa";
+    _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
     long long total = (long long)ceil(seconds);
     long long days = total / 86400;
     int hours = (int)((total % 86400) / 3600);
     int minutes = (int)((total % 3600) / 60);
     int secs = (int)(total % 60);
     if (days > 0)
-        _licenseInfo.text = [NSString stringWithFormat:@"Tiempo de key: %lld d %02d:%02d:%02d", days, hours, minutes, secs];
+        _licenseInfo.text = [NSString stringWithFormat:@"%lld d %02d:%02d:%02d", days, hours, minutes, secs];
     else
-        _licenseInfo.text = [NSString stringWithFormat:@"Tiempo de key: %02d:%02d:%02d", hours, minutes, secs];
+        _licenseInfo.text = [NSString stringWithFormat:@"%02d:%02d:%02d", hours, minutes, secs];
 }
 
 - (void)updateLicenseFromPayload:(NSDictionary *)payload
