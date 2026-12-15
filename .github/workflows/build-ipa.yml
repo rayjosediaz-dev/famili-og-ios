@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build:
-    # macOS 26 is an alternative Apple Silicon runner image to macOS 15.
-    runs-on: macos-26
+    # Alternative macOS runner
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
