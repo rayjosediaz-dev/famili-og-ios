@@ -9,13 +9,16 @@ CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlemen
 { (void)task; (void)entitlement; (void)error; return NULL; }
 static NSString *mode;
 static _Atomic unsigned long calls;
+static dispatch_semaphore_t blockedChunk;
+static _Atomic BOOL blockedChunkReached;
 ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode)
 {
     (void)fsid;
     atomic_fetch_add(&calls, 1);
     if (([mode isEqual:@"prefix-crash"] && inode == 32769) || ([mode isEqual:@"gap-crash"] && inode == 1)) {
-        // Let the other worker commit its chunk; the process is then killed.
-        dispatch_semaphore_wait(dispatch_semaphore_create(0), DISPATCH_TIME_FOREVER);
+        // Hold only the designated chunk; the other worker must finish first.
+        atomic_store(&blockedChunkReached, YES);
+        dispatch_semaphore_wait(blockedChunk, DISPATCH_TIME_FOREVER);
     }
     if ([mode isEqual:@"prefix-resume"] && inode > 1 && inode < 32769) {
         fprintf(stderr, "FAIL: committed prefix was scanned again\n"); _exit(2);
@@ -49,6 +52,7 @@ int main(int argc, const char *argv[])
         NSString *key = @"inodes:/checkpoint-root";
         if (argc > 1) {
             mode = @(argv[1]);
+            blockedChunk = dispatch_semaphore_create(0);
             fsid_t fsid = {{1, 2}};
             NSArray *found = wq_scan_children(fsid, 1, 65536, @[@"/checkpoint-root"], nil, QOS_CLASS_UTILITY, NO,
                 ^(int64_t __unused done, int64_t __unused total, const NSUInteger *__unused counts) {
