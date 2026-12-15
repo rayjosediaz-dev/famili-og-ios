@@ -16,6 +16,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
+          chmod +x build.sh tests/*.sh
           bash build.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
