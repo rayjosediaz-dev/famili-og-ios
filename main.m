@@ -9601,11 +9601,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         [stack.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-48],
         [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:18],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:guide.bottomAnchor constant:-24],
-        [stack.centerYAnchor constraintGreaterThanOrEqualToAnchor:frame.topAnchor constant:180],
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-24];
-    _gateBottom.priority = UILayoutPriorityDefaultHigh;
     _gateCenter.active = YES;
     // The menu hugs the bottom; the keyboard layout guide raises it only while typing.
     _gateCenter.constant = 150;
