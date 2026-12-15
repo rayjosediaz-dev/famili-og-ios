@@ -9355,6 +9355,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UIImageView *_gateIcon;
     NSLayoutConstraint *_gateCenter;
     NSLayoutConstraint *_gateBottom;
+    NSLayoutConstraint *_wallpaperX;
     UILabel *_heading;
     UILabel *_explain;
     UITextField *_keyField;
@@ -9403,6 +9404,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
             [layer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
             [layer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]]];
     }
+    _wallpaperX = [_wallpaper.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor];
+    // Position the portrait independently of its dark scenery.
+    _wallpaperX.active = YES;
     [self updateWallpaper:NO];
     self.navigationItem.hidesBackButton = YES;
 
@@ -9474,7 +9478,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UIToolbar *keyboardToolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
     keyboardToolbar.barStyle = UIBarStyleBlack;
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithTitle:@"Ocultar teclado" style:UIBarButtonItemStyleDone target:self action:@selector(dismissPantherKeyboard)];
+    UIImage *keyboardIcon = [UIImage systemImageNamed:@"keyboard.chevron.compact.down"] ?: [UIImage systemImageNamed:@"keyboard"];
+    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithImage:keyboardIcon style:UIBarButtonItemStylePlain target:self action:@selector(dismissPantherKeyboard)];
+    hideKeyboard.accessibilityLabel = @"Ocultar teclado";
     keyboardToolbar.items = @[flex, hideKeyboard];
     _routeField.inputAccessoryView = keyboardToolbar;
     _keyField.inputAccessoryView = keyboardToolbar;
@@ -9593,14 +9599,15 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:24],
         [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-24],
         [stack.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-48],
-        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:36],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:18],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:guide.bottomAnchor constant:-24],
         [stack.centerYAnchor constraintGreaterThanOrEqualToAnchor:frame.topAnchor constant:180],
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
-    _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
+    _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-24];
+    _gateBottom.priority = UILayoutPriorityDefaultHigh;
     _gateCenter.active = YES;
-    // Place the login controls at the bottom, leaving the artwork visible above.
+    // The menu hugs the bottom; the keyboard layout guide raises it only while typing.
     _gateCenter.constant = 150;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -9621,6 +9628,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
     // Fill the display from top to bottom; crop peripheral scenery rather than letterbox.
     _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    // Itachi is toward the right side of the source artwork; shift that side into view.
+    // A negative center offset reveals more of the right part of the original image.
+    _wallpaperX.constant = authorized ? -self.view.bounds.size.width * 0.18 : 0;
     _heading.text = @"JXR PANTHER";
     _gateIcon.hidden = authorized;
     _gateCenter.active = NO;
