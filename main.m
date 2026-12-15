@@ -2148,7 +2148,9 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        background.contentMode = UIViewContentModeScaleAspectFill;
+        // Keep the anime subject visible instead of cropping it on narrow screens.
+        background.contentMode = UIViewContentModeScaleAspectFit;
+        background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
         wq_set_table_wallpaper(self.tableView, background);
@@ -2255,18 +2257,14 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
                                                            target:self action:@selector(enterFileSelection)];
     }
     [self restoreRightItems];
+    // Panther: no visible Select action in the folder browser.
+    self.navigationItem.rightBarButtonItems = @[_menuItem];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateToolbar)
                                                name:kWQMoveChanged object:nil];
     [self updateToolbar];
     [self updateHeader];
-    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
-    search.searchResultsUpdater = self;
-    search.obscuresBackgroundDuringPresentation = NO;
-    search.searchBar.placeholder = _labels ? WQLocalized(@"Search names and bundle IDs") : WQLocalized(@"Search this folder");
-    search.searchBar.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    search.searchBar.autocorrectionType = UITextAutocorrectionTypeNo;
-    self.navigationItem.searchController = search;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
+    // Panther folder view intentionally has no search field.
+    self.navigationItem.searchController = nil;
     self.definesPresentationContext = YES;
     _reloadKeepsSizes = YES;
     [self reload];
@@ -2369,46 +2367,25 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 // slashes (the navigation bar's prompt shrank it until unreadable). Tap to copy.
 - (void)updateHeader
 {
+    // Show only files and folders. Retain a small progress indicator while scanning.
     CGFloat width = self.tableView.bounds.size.width ?: self.view.bounds.size.width;
-    if (!_pathLabel) {
-        _pathLabel = [UILabel new];
-        _pathLabel.numberOfLines = 2;
-        _pathLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        _pathLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
-        _pathLabel.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        _pathLabel.textAlignment = NSTextAlignmentLeft;   // paths read left to right in every language
-        _pathLabel.textColor = UIColor.secondaryLabelColor;
-        _pathLabel.userInteractionEnabled = YES;
-        [_pathLabel addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(copyPath)]];
-    }
     if (!_headerBox) {
-        _headerBox = wq_device_header(width);
-        [_headerBox addSubview:_pathLabel];
-        self.tableView.tableHeaderView = _headerBox;
-    }
-    // Zero-width spaces after each slash let lines break between components.
-    NSString *breakable = [_path stringByReplacingOccurrencesOfString:@"/" withString:@"/\u200B"];
-    _pathLabel.text = _scanStatus ? [NSString stringWithFormat:@"%@\n%@", breakable, _scanStatus] : breakable;
-    CGFloat side = 16, top = kWQDeviceStripHeight + 8;
-    CGSize fit = [_pathLabel sizeThatFits:CGSizeMake(width - 2 * side, CGFLOAT_MAX)];
-    CGFloat height = top + ceil(fit.height) + 10;
-    // Loading progress, easier to follow than the small counter text.
-    BOOL showBar = _scanStatus && _scanFraction >= 0;
-    if (showBar && !_scanBar) {
+        _headerBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 0)];
         _scanBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
         [_headerBox addSubview:_scanBar];
     }
+    BOOL showBar = _scanStatus.length && _scanFraction >= 0;
     _scanBar.hidden = !showBar;
+    CGFloat height = showBar ? 8 : 0;
     if (showBar) {
         [_scanBar setProgress:MIN(1.0f, _scanFraction) animated:NO];
-        _scanBar.frame = CGRectMake(side, height - 2, width - 2 * side, 4);
-        height += 12;
+        _scanBar.frame = CGRectMake(16, 0, MAX(0, width - 32), 4);
     }
     CGFloat oldHeight = _headerBox.frame.size.height;
     _headerBox.frame = CGRectMake(0, 0, width, height);
-    _pathLabel.frame = CGRectMake(side, top, width - 2 * side, ceil(fit.height));
     _headerWidth = width;
-    if (fabs(height - oldHeight) > 0.5) self.tableView.tableHeaderView = _headerBox;
+    if (!self.tableView.tableHeaderView || fabs(height - oldHeight) > 0.5)
+        self.tableView.tableHeaderView = _headerBox;
 }
 
 - (void)viewDidLayoutSubviews
@@ -2710,9 +2687,8 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 
 - (void)restoreRightItems
 {
-    if (_backupStorage && _selectItem) self.navigationItem.rightBarButtonItems = @[_selectItem, _menuItem];
-    else if (_fileSelectItem) self.navigationItem.rightBarButtonItems = @[_fileSelectItem, _menuItem];
-    else self.navigationItem.rightBarButtonItems = @[_menuItem];
+    // Keep folder navigation uncluttered on every refresh.
+    self.navigationItem.rightBarButtonItems = @[_menuItem];
 }
 
 - (BOOL)wq_wantsToolbar
@@ -9443,7 +9419,8 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
     _wallpaper = [UIImageView new];
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
+    _wallpaper.backgroundColor = UIColor.blackColor;
     _wallpaper.clipsToBounds = YES;
     _wallpaper.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_wallpaper];
@@ -9597,7 +9574,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
     _heading.text = authorized ? @"PANTHER" : @"Acceso con key";
     _explain.hidden = authorized;
 }
