@@ -187,6 +187,7 @@ class StagedBuildTests(unittest.TestCase):
             for name in ("build.sh", "Info.plist", "entitlements.plist", "WQShortcuts.swift"):
                 shutil.copy2(ROOT / name, project / name)
             (project / "icons").mkdir()
+            shutil.copytree(ROOT / "PantherBackgrounds", project / "PantherBackgrounds")
             for name in ("AppIcon1024.png", "AppIcon1024-dark.png", "AppIcon1024-tinted.png"):
                 (project / "icons" / name).write_bytes(b"fixture icon")
             environment = self._fake_environment(root)
