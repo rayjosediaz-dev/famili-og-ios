@@ -10,14 +10,21 @@ CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlemen
 static NSString *mode;
 static _Atomic unsigned long calls;
 static dispatch_semaphore_t blockedChunk;
+static _Atomic BOOL heldChunkReached;
+static _Atomic BOOL nonHeldChunkStarted;
 ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode)
 {
     (void)fsid;
     atomic_fetch_add(&calls, 1);
-    if (([mode isEqual:@"prefix-crash"] && inode == 32769) || ([mode isEqual:@"gap-crash"] && inode == 1)) {
-        // Hold only the designated chunk; the other worker must finish first.
+    BOOL prefixCrash = [mode isEqual:@"prefix-crash"];
+    BOOL gapCrash = [mode isEqual:@"gap-crash"];
+    if ((prefixCrash && inode == 32769) || (gapCrash && inode == 1)) {
+        // Hold one chunk until the other worker finishes and commits it.
+        atomic_store(&heldChunkReached, YES);
         dispatch_semaphore_wait(blockedChunk, DISPATCH_TIME_FOREVER);
     }
+    if ((prefixCrash && inode == 1) || (gapCrash && inode == 32769))
+        atomic_store(&nonHeldChunkStarted, YES);
     if ([mode isEqual:@"prefix-resume"] && inode > 1 && inode < 32769) {
         fprintf(stderr, "FAIL: committed prefix was scanned again\n"); _exit(2);
     }
