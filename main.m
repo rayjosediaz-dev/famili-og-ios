@@ -370,7 +370,7 @@ static UIColor *wq_syntax_color(WQSyntaxKind kind)
         [UIAction actionWithTitle:WQLocalizedNullable(@"Media Player") image:[UIImage systemImageNamed:@"play.rectangle"] identifier:nil
                           handler:^(UIAction *__unused a) { [weakSelf reopenAs:WQOpenMedia]; }],
     ]];
-    UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:openAs];
+    UIBarButtonItem *more = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal"] menu:openAs];
     self.navigationItem.rightBarButtonItems = @[share, more];
     _textView.text = WQLocalizedNullable(@"Loading…");
     [self load];
@@ -2148,8 +2148,8 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        // Keep the anime subject visible instead of cropping it on narrow screens.
-        background.contentMode = UIViewContentModeScaleAspectFit;
+        // Crop the wallpaper to fill while keeping Itachi centered.
+        background.contentMode = UIViewContentModeScaleAspectFill;
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -2158,94 +2158,15 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
         wq_prism_install_background(self);
         self.tableView.backgroundColor = UIColor.clearColor;
     }
-    self.refreshControl = [UIRefreshControl new];
-    [self.refreshControl addTarget:self action:@selector(userRefresh) forControlEvents:UIControlEventValueChanged];
+    // Keep the wallpaper unobstructed by an empty table.
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.tableFooterView = [UIView new];
     __weak typeof(self) weakSelf = self;
-    NSString *path = _path;
-    NSMutableArray<UIMenuElement *> *menuItems = [NSMutableArray new];
-    if (!self.readOnly && !_backupStorage) {
-        [menuItems addObject:[UIAction actionWithTitle:WQLocalizedNullable(@"New Folder") image:[UIImage systemImageNamed:@"folder.badge.plus"] identifier:nil
-                          handler:^(UIAction *__unused a) { [weakSelf promptNewFolder]; }]];
-        [menuItems addObject:[UIAction actionWithTitle:WQLocalizedNullable(@"Import Files") image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil
-                          handler:^(UIAction *__unused a) { [weakSelf importFile]; }]];
-        [menuItems addObject:[UIAction actionWithTitle:WQLocalizedNullable(@"Import Folder") image:[UIImage systemImageNamed:@"folder.badge.plus"] identifier:nil
-                          handler:^(UIAction *__unused a) { [weakSelf importFolder]; }]];
-    }
-    [menuItems addObject:[UIAction actionWithTitle:WQLocalizedNullable(@"Copy Path") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil
-                          handler:^(UIAction *__unused a) { UIPasteboard.generalPasteboard.string = path; }]];
-    [menuItems addObject:[UIAction actionWithTitle:WQLocalizedNullable(@"Share on Wi-Fi…") image:[UIImage systemImageNamed:@"wifi"] identifier:nil
-                          handler:^(UIAction *__unused a) { [weakSelf shareOnWiFi]; }]];
-    [menuItems addObject:[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
-        WQDirViewController *folder = weakSelf;
-        if (!folder) { completion(@[]); return; }
-        NSString *favoritePath = WQCanonicalVarPath(path);
-        BOOL saved = wq_favorite_index(wq_favorites(), favoritePath) != NSNotFound;
-        UIAction *favorite = [UIAction actionWithTitle:WQLocalized(saved ? @"Remove from Favorites" : @"Add to Favorites")
-                                                image:[UIImage systemImageNamed:saved ? @"star.slash" : @"star"] identifier:nil
-                                              handler:^(UIAction *__unused action) {
-            WQDirViewController *current = weakSelf;
-            if (current) wq_set_favorite(favoritePath, current->_baseTitle, current.readOnly, !saved);
-        }];
-        completion(@[favorite]);
-    }]];
-    if (!_labels) {
-        [menuItems addObject:[UIAction actionWithTitle:WQLocalized(@"Search Inside Folders…") image:[UIImage systemImageNamed:@"magnifyingglass"]
-                                          identifier:nil handler:^(UIAction *__unused action) { [weakSelf promptFolderSearch]; }]];
-        [menuItems addObject:[UIAction actionWithTitle:WQLocalized(@"Largest Files") image:[UIImage systemImageNamed:@"chart.bar.doc.horizontal"]
-                                          identifier:nil handler:^(UIAction *__unused action) {
-            WQDirViewController *folder = weakSelf;
-            if (!folder) return;
-            WQFolderSearchViewController *largest = [[WQFolderSearchViewController alloc] initWithPath:folder->_path query:nil
-                readOnly:folder.readOnly || folder->_backupStorage];
-            [folder.navigationController pushViewController:largest animated:YES];
-        }]];
-    }
-    // Built when the menu opens, so the checkmarks show the current order.
-    [menuItems addObject:[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
-        WQSortKey current = wq_sort_key();
-        BOOL ascending = wq_sort_ascending();
-        NSMutableArray *sortActions = [NSMutableArray new];
-        NSArray *titles = @[@"Name", @"Date Modified", @"Date Created", @"Size"];
-        for (NSInteger key = WQSortName; key <= WQSortSize; key++) {
-            UIAction *action = [UIAction actionWithTitle:WQLocalizedNullable(titles[(NSUInteger)key]) image:nil identifier:nil handler:^(UIAction *__unused a) {
-                wq_choose_sort((WQSortKey)key);
-                [weakSelf resortAfterChange];
-            }];
-            if (key == current) {
-                action.state = UIMenuElementStateOn;
-                action.subtitle = wq_sort_direction_text((WQSortKey)key, ascending);
-            }
-            [sortActions addObject:action];
-        }
-        UIAction *folders = [UIAction actionWithTitle:WQLocalizedNullable(@"Folders on Top") image:nil identifier:nil handler:^(UIAction *__unused a) {
-            [NSUserDefaults.standardUserDefaults setBool:!wq_folders_first() forKey:kWQFoldersFirstPref];
-            [weakSelf resortAfterChange];
-        }];
-        folders.state = wq_folders_first() ? UIMenuElementStateOn : UIMenuElementStateOff;
-        UIMenu *order = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[folders]];
-        UIMenu *sort = [UIMenu menuWithTitle:WQLocalizedNullable(@"Sort By") image:[UIImage systemImageNamed:@"arrow.up.arrow.down"] identifier:nil options:0
-                                    children:[sortActions arrayByAddingObject:order]];
-        sort.subtitle = WQLocalizedFormat(@"%@, %@", WQLocalizedNullable(titles[(NSUInteger)current]), wq_sort_direction_text(current, ascending));
-        WQDirViewController *strongSelf = weakSelf;
-        if (!strongSelf || !strongSelf->_labels) { completion(@[sort]); return; }
-        // Container lists filter like Apps (issue #44).
-        NSInteger shown = strongSelf.containerFilter;
-        NSArray *filterTitles = @[@"All", @"Apple", @"Other", @"Backed Up"];
-        NSMutableArray *filters = [NSMutableArray new];
-        for (NSInteger i = 0; i < (NSInteger)filterTitles.count; i++) {
-            if (i == 3 && !strongSelf.offersBackedUpFilter) continue;
-            UIAction *f = [UIAction actionWithTitle:WQLocalizedNullable(filterTitles[(NSUInteger)i]) image:nil identifier:nil handler:^(UIAction *__unused a) {
-                [NSUserDefaults.standardUserDefaults setInteger:i forKey:kWQContainerFilterPref];
-                [weakSelf resortAfterChange];
-            }];
-            f.state = i == shown ? UIMenuElementStateOn : UIMenuElementStateOff;
-            [filters addObject:f];
-        }
-        UIMenu *show = [UIMenu menuWithTitle:WQLocalizedNullable(@"Show") image:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
-                                  identifier:nil options:0 children:filters];
-        show.subtitle = WQLocalizedNullable(filterTitles[(NSUInteger)shown]);
-        completion(@[sort, show]);
-    }]];
+    // Panther simplified menu: only import files.
+    UIAction *importAction = [UIAction actionWithTitle:WQLocalizedNullable(@"Import Files")
+        image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil
+        handler:^(UIAction *__unused action) { [weakSelf importFile]; }];
+    NSArray<UIMenuElement *> *menuItems = @[importAction];
     _menuItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
                                                  menu:[UIMenu menuWithChildren:menuItems]];
     if (_backupStorage) {
@@ -3515,7 +3436,8 @@ static NSString *wq_sqlite_set_key(NSString *path)
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return _error ? 1 : (NSInteger)_items.count;
+    // The entries stay in storage, but the Panther interface hides them.
+    return 0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
@@ -9419,7 +9341,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
     _wallpaper = [UIImageView new];
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
     _wallpaper.backgroundColor = UIColor.blackColor;
     _wallpaper.clipsToBounds = YES;
     _wallpaper.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9574,7 +9496,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
+    _wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFill : UIViewContentModeScaleAspectFit;
     _heading.text = authorized ? @"PANTHER" : @"Acceso con key";
     _explain.hidden = authorized;
 }
