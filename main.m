@@ -2145,14 +2145,15 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
 {
     [super viewDidLoad];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
-    // All folder levels share the same wallpaper as Panther's authorized menu.
-    NSString *wallpaperPath = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+    // All folder levels share the icon-free Itachi wallpaper with the route menu.
+    NSString *wallpaperPath = [NSBundle.mainBundle pathForResource:@"itachi" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+    if (!wallpaperPath) wallpaperPath = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        // Crop peripheral scenery while keeping Itachi centered in the route browser.
-        background.contentMode = UIViewContentModeScaleAspectFill;
-        background.layer.contentsRect = CGRectMake(0.28, 0.0, 0.72, 1.0);
+        // Show the full subject and red moon; no right-side crop or photo overlay.
+        background.contentMode = UIViewContentModeScaleAspectFit;
+        background.layer.contentsRect = CGRectMake(0, 0, 1, 1);
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -9386,7 +9387,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = @"JXR PANTHER";
+    self.title = @""; // Avoid a duplicate navigation-bar title; the panel already displays JXR PANTHER.
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
@@ -9517,7 +9518,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _licenseInfo.numberOfLines = 0;
     _licenseInfo.textAlignment = NSTextAlignmentCenter;
     _licenseInfo.hidden = YES;
-    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:18 weight:UIFontWeightSemibold];
+    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightSemibold];
+    _licenseInfo.adjustsFontSizeToFitWidth = YES;
+    _licenseInfo.minimumScaleFactor = 0.7;
     _licenseInfo.textColor = [UIColor colorWithRed:0.16 green:0.62 blue:1.0 alpha:1];
 
     _licenseStatusDot = [UIView new];
@@ -9544,10 +9547,18 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     statusLine.axis = UILayoutConstraintAxisHorizontal;
     statusLine.alignment = UIStackViewAlignmentCenter;
     statusLine.spacing = 9;
+    // Active key and its live remaining time appear side-by-side in one status pill.
     UIStackView *statusColumn = [[UIStackView alloc] initWithArrangedSubviews:@[statusLine, _licenseInfo]];
-    statusColumn.axis = UILayoutConstraintAxisVertical;
+    statusColumn.axis = UILayoutConstraintAxisHorizontal;
     statusColumn.alignment = UIStackViewAlignmentCenter;
-    statusColumn.spacing = 5;
+    statusColumn.distribution = UIStackViewDistributionEqualSpacing;
+    statusColumn.spacing = 12;
+    statusColumn.layoutMargins = UIEdgeInsetsMake(12, 14, 12, 14);
+    statusColumn.layoutMarginsRelativeArrangement = YES;
+    statusColumn.backgroundColor = [UIColor colorWithWhite:0.01 alpha:0.72];
+    statusColumn.layer.cornerRadius = 14;
+    statusColumn.layer.borderWidth = 1;
+    statusColumn.layer.borderColor = [UIColor colorWithRed:1 green:0.13 blue:0.2 alpha:0.9].CGColor;
     _licenseStatusRow = statusColumn;
     _licenseStatusRow.hidden = YES;
 
@@ -9616,14 +9627,13 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 
 - (void)updateWallpaper:(BOOL)authorized
 {
-    NSString *name = authorized ? @"menu" : @"login";
+    NSString *name = authorized ? @"itachi" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+    if (!path && authorized) path = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    // Fill the display from top to bottom; crop peripheral scenery rather than letterbox.
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
-    // Itachi is toward the right side of the source artwork; shift that side into view.
-    // A negative center offset reveals more of the right part of the original image.
-    _wallpaperX.constant = authorized ? -self.view.bounds.size.width * 0.18 : 0;
+    // Preserve the entire central figure and moon on the authorized route menu.
+    _wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFit : UIViewContentModeScaleAspectFill;
+    _wallpaperX.constant = 0;
     _heading.text = @"JXR PANTHER";
     _gateIcon.hidden = authorized;
     _gateCenter.active = NO;
@@ -9724,7 +9734,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     if (seconds <= 0) {
         _licenseStatusTitle.text = @"Key vencida";
         _licenseStatusDot.backgroundColor = UIColor.systemRedColor;
-        _licenseInfo.text = @"00:00:00";
+        _licenseInfo.text = @"00:00:00:00";
         _pathButton.enabled = NO;
         _saveRouteButton.enabled = NO;
         _savedRoutesButton.enabled = NO;
@@ -9738,10 +9748,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     int hours = (int)((total % 86400) / 3600);
     int minutes = (int)((total % 3600) / 60);
     int secs = (int)(total % 60);
-    if (days > 0)
-        _licenseInfo.text = [NSString stringWithFormat:@"%lld d %02d:%02d:%02d", days, hours, minutes, secs];
-    else
-        _licenseInfo.text = [NSString stringWithFormat:@"%02d:%02d:%02d", hours, minutes, secs];
+    _licenseInfo.text = [NSString stringWithFormat:@"%02lld:%02d:%02d:%02d", days, hours, minutes, secs];
 }
 
 - (void)updateLicenseFromPayload:(NSDictionary *)payload
