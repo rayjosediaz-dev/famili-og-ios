@@ -14,6 +14,7 @@ jobs:
       - name: Build and test
         shell: bash
         run: |
+          ls /Applications
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
           chmod +x build.sh tests/*.sh
