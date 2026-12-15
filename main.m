@@ -9598,8 +9598,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-24];
-    // The authenticated options stay anchored to the bottom of the screen.
-    // The keyboard layout guide lifts the panel only while a text field is active.
+    // Authorized options stay at the bottom, then rise with the iOS keyboard.
+    // For the login screen only, use centering so the activation form is visible.
     _gateCenter.active = YES;
     _gateCenter.constant = 0;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
