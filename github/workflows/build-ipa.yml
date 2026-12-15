@@ -1,0 +1,22 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Descargar proyecto
+        uses: actions/checkout@v4
+
+      - name: Compilar
+        run: bash build.sh
+
+      - name: Subir IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WQFiles-Panther
+          path: "**/*.ipa"
+          if-no-files-found: error
