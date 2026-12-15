@@ -2439,7 +2439,9 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 - (void)updateEmptyState
 {
     // Hide all empty/error hints: only the wallpaper is visible in a route.
-    self.contentUnavailableConfiguration = nil;
+    if (@available(iOS 17.0, *)) {
+        self.contentUnavailableConfiguration = nil;
+    }
     wq_set_table_empty_state(self.tableView, nil, nil, nil);
     return;
     NSString *symbol = nil, *title = nil, *detail = nil;
