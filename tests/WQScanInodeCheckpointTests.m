@@ -14,8 +14,13 @@ ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode
     (void)fsid;
     atomic_fetch_add(&calls, 1);
     if (([mode isEqual:@"prefix-crash"] && inode == 32769) || ([mode isEqual:@"gap-crash"] && inode == 1)) {
-        // Let the other worker commit its chunk; the process is then killed.
-        dispatch_semaphore_wait(dispatch_semaphore_create(0), DISPATCH_TIME_FOREVER);
+        // The other fixture worker must publish its checkpoint and terminate this
+        // process through progress. Never silently hang when that does not happen.
+        dispatch_semaphore_t blocked = dispatch_semaphore_create(0);
+        if (dispatch_semaphore_wait(blocked, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) != 0) {
+            fprintf(stderr, "FAIL: %s did not receive a checkpoint from the second worker within 10s\n", mode.UTF8String);
+            _exit(3);
+        }
     }
     if ([mode isEqual:@"prefix-resume"] && inode > 1 && inode < 32769) {
         fprintf(stderr, "FAIL: committed prefix was scanned again\n"); _exit(2);
