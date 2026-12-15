@@ -1,27 +1,51 @@
 name: Build IPA
+
 on:
   workflow_dispatch:
   pull_request:
     branches: [main, master]
   push:
     branches: [main, master]
+
 permissions:
   contents: read
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26 is an alternative Apple Silicon runner image to macOS 15.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode and inspect runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_OS / $RUNNER_ARCH"
+          sw_vers
+          XCODE_PATH="/Applications/Xcode_26.3.app/Contents/Developer"
+          if [ ! -d "$XCODE_PATH" ]; then
+            echo "::error::Xcode 26.3 was not found on this runner."
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_PATH"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
       - name: Build and test
         shell: bash
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
+          set -euo pipefail
           chmod +x build.sh tests/*.sh
           bash build.sh
           python3 tests/panther_route_wallpaper_checks.py
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
