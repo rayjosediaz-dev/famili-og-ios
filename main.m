@@ -2117,6 +2117,8 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     if ((self = [super initWithStyle:UITableViewStylePlain])) {
         _path = [path copy];
         self.title = title ?: (path.lastPathComponent.length ? path.lastPathComponent : @"/");
+        // Do not expose the Avatar folder name in the navigation bar.
+        if ([self.title localizedCaseInsensitiveCompare:@"avatar"] == NSOrderedSame) self.title = @"";
         _baseTitle = self.title;
         _selectedBackups = [NSMutableSet new];
         _selectedFiles = [NSMutableOrderedSet new];
@@ -2148,8 +2150,9 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        // Show the complete Itachi artwork, centered without aggressive cropping.
+        // Crop peripheral scenery while keeping Itachi centered in the route browser.
         background.contentMode = UIViewContentModeScaleAspectFill;
+        background.layer.contentsRect = CGRectMake(0.28, 0.0, 0.72, 1.0);
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -9475,15 +9478,6 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _routeField.delegate = self;
     _routeField.hidden = YES;
     [_routeField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
-    UIToolbar *keyboardToolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
-    keyboardToolbar.barStyle = UIBarStyleBlack;
-    UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    UIImage *keyboardIcon = [UIImage systemImageNamed:@"keyboard.chevron.compact.down"] ?: [UIImage systemImageNamed:@"keyboard"];
-    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithImage:keyboardIcon style:UIBarButtonItemStylePlain target:self action:@selector(dismissPantherKeyboard)];
-    hideKeyboard.accessibilityLabel = @"Ocultar teclado";
-    keyboardToolbar.items = @[flex, hideKeyboard];
-    _routeField.inputAccessoryView = keyboardToolbar;
-    _keyField.inputAccessoryView = keyboardToolbar;
 
     _pathButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_pathButton setTitle:@"Abrir ruta" forState:UIControlStateNormal];
@@ -9604,9 +9598,10 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-24];
+    // The authenticated options stay anchored to the bottom of the screen.
+    // The keyboard layout guide lifts the panel only while a text field is active.
     _gateCenter.active = YES;
-    // The menu hugs the bottom; the keyboard layout guide raises it only while typing.
-    _gateCenter.constant = 150;
+    _gateCenter.constant = 0;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     __weak typeof(self) weakSelf = self;
@@ -9642,11 +9637,6 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [_validationTimer invalidate];
     [_countdownTimer invalidate];
-}
-
-- (void)dismissPantherKeyboard
-{
-    [self.view endEditing:YES];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField * )textField
