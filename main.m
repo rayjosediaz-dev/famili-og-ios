@@ -2167,7 +2167,7 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
         image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil
         handler:^(UIAction *__unused action) { [weakSelf importFile]; }];
     NSArray<UIMenuElement *> *menuItems = @[importAction];
-    _menuItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
+    _menuItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal"]
                                                  menu:[UIMenu menuWithChildren:menuItems]];
     if (_backupStorage) {
         _selectItem = [[UIBarButtonItem alloc] initWithTitle:WQLocalizedNullable(@"Select") style:UIBarButtonItemStylePlain
@@ -2430,7 +2430,7 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
     _indexTitles = titles.count > 1 ? titles : nil;
     _indexRows = rows;
     // A filled menu button shows that a Show filter hides some containers.
-    _menuItem.image = [UIImage systemImageNamed:filter ? @"ellipsis.circle.fill" : @"ellipsis.circle"];
+    _menuItem.image = [UIImage systemImageNamed:@"line.3.horizontal"];
     [self updateEmptyState];
 }
 
