@@ -1992,7 +1992,7 @@ static NSString *wq_inspectors_summary(void)
 
 // A .zip opened with WQ Files (share sheet, Files app): installed as an
 // inspector when it holds one, otherwise explained.
-static void wq_install_inspector_url(UIViewController *host, NSURL *url)
+static __attribute__((unused)) void wq_install_inspector_url(UIViewController *host, NSURL *url)
 {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *temp = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".zip"]];
