@@ -930,7 +930,7 @@ static BOOL wq_folders_first(void)
     return value ? [value boolValue] : YES;
 }
 
-static void wq_choose_sort(WQSortKey key)
+static __attribute__((unused)) void wq_choose_sort(WQSortKey key)
 {
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     BOOL ascending = key == wq_sort_key() ? !wq_sort_ascending() : key == WQSortName;
@@ -938,7 +938,7 @@ static void wq_choose_sort(WQSortKey key)
     [d setBool:ascending forKey:kWQSortAscendingPref];
 }
 
-static NSString *wq_sort_direction_text(WQSortKey key, BOOL ascending)
+static __attribute__((unused)) NSString *wq_sort_direction_text(WQSortKey key, BOOL ascending)
 {
     switch (key) {
         case WQSortName: return ascending ? WQLocalized(@"A–Z") : WQLocalized(@"Z–A");
