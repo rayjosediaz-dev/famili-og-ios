@@ -9369,17 +9369,22 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     BOOL _authorized;
     BOOL _checking;
     NSTimer *_validationTimer;
+    NSTimer *_countdownTimer;
+    NSDate *_licenseExpiry;
+    BOOL _licensePermanent;
+    BOOL _licenseHasExpiry;
+    UIScrollView *_gateScroll;
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = @"Panther Access";
+    self.title = @"JXR PANTHER";
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
     _wallpaper = [UIImageView new];
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
     _wallpaper.backgroundColor = UIColor.blackColor;
     _wallpaper.clipsToBounds = YES;
     _wallpaper.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9462,6 +9467,13 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _routeField.delegate = self;
     _routeField.hidden = YES;
     [_routeField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    UIToolbar *keyboardToolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
+    keyboardToolbar.barStyle = UIBarStyleBlack;
+    UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithTitle:@"Ocultar teclado" style:UIBarButtonItemStyleDone target:self action:@selector(dismissPantherKeyboard)];
+    keyboardToolbar.items = @[flex, hideKeyboard];
+    _routeField.inputAccessoryView = keyboardToolbar;
+    _keyField.inputAccessoryView = keyboardToolbar;
 
     _pathButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_pathButton setTitle:@"Abrir ruta" forState:UIControlStateNormal];
@@ -9522,20 +9534,32 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     panel.layer.borderWidth = 0;
     panel.layer.borderColor = [UIColor colorWithRed:0.65 green:0.12 blue:0.16 alpha:0.8].CGColor;
     panel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:panel];
-    [self.view addSubview:stack];
+    _gateScroll = [UIScrollView new];
+    _gateScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    _gateScroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    _gateScroll.showsVerticalScrollIndicator = NO;
+    [self.view addSubview:_gateScroll];
+    [_gateScroll addSubview:panel];
+    [_gateScroll addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
         [panel.leadingAnchor constraintEqualToAnchor:stack.leadingAnchor constant:-12],
         [panel.trailingAnchor constraintEqualToAnchor:stack.trailingAnchor constant:12],
         [panel.topAnchor constraintEqualToAnchor:stack.topAnchor constant:-16],
         [panel.bottomAnchor constraintEqualToAnchor:stack.bottomAnchor constant:16]]];
-    UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *guide = _gateScroll.contentLayoutGuide;
+    UILayoutGuide *frame = _gateScroll.frameLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
+        [_gateScroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_gateScroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_gateScroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [_gateScroll.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
         [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:24],
         [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-24],
-        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:20],
+        [stack.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-48],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:36],
+        [stack.bottomAnchor constraintLessThanOrEqualToAnchor:guide.bottomAnchor constant:-24],
     ]];
-    _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:guide.centerYAnchor];
+    _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
     _gateCenter.active = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
@@ -9543,6 +9567,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     __weak typeof(self) weakSelf = self;
     _validationTimer = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *__unused timer) {
         [weakSelf revalidate];
+    }];
+    _countdownTimer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *__unused timer) {
+        [weakSelf refreshLicenseCountdown];
     }];
     [self revalidate];
 }
@@ -9552,13 +9579,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    if (authorized && _wallpaper.image.CGImage) {
-        CGImageRef source = _wallpaper.image.CGImage;
-        CGFloat w = CGImageGetWidth(source), h = CGImageGetHeight(source);
-        CGImageRef crop = CGImageCreateWithImageInRect(source, CGRectMake(w * 0.48, 0, w * 0.52, h));
-        if (crop) { _wallpaper.image = [UIImage imageWithCGImage:crop]; CGImageRelease(crop); }
-    }
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    // Keep each artwork complete, like the folder route wallpaper.
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
     _heading.text = authorized ? @"JXR PANTHER" : @"Acceso con key";
     _gateIcon.hidden = authorized;
     _gateCenter.active = NO;
@@ -9571,6 +9593,12 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [_validationTimer invalidate];
+    [_countdownTimer invalidate];
+}
+
+- (void)dismissPantherKeyboard
+{
+    [self.view endEditing:YES];
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField * )textField
@@ -9583,6 +9611,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 - (void)setAuthorized:(BOOL)yes message:(NSString *)message info:(NSString *)info
 {
     _authorized = yes;
+    if (!yes) { _licenseExpiry = nil; _licensePermanent = NO; _licenseHasExpiry = NO; }
     [self updateWallpaper:yes];
     _keyField.hidden = yes;
     _activateButton.hidden = yes;
@@ -9591,8 +9620,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _savedRoutesButton.hidden = !yes;
     _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
-    _licenseInfo.hidden = !yes || !info.length;
-    _licenseInfo.text = yes ? @"Acceso autorizado" : info;
+    _licenseInfo.hidden = !yes;
+    [self refreshLicenseCountdown];
     _message.text = message;
     _message.hidden = yes;
     if (!yes && self.navigationController.viewControllers.count > 1) {
@@ -9638,16 +9667,57 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     [task resume];
 }
 
-- (NSString *)licenseDetail:(NSDictionary *)payload
+- (void)refreshLicenseCountdown
 {
-    if ([payload[@"permanent"] boolValue]) return @"Licencia permanente";
-    NSString *expires = [payload[@"expires_at"] isKindOfClass:NSString.class] ? payload[@"expires_at"] : nil;
-    if (!expires.length) return @"Licencia activa";
-    NSISO8601DateFormatter *format = [NSISO8601DateFormatter new];
-    NSDate *date = [format dateFromString:expires];
-    if (!date) return @"Licencia activa";
-    return [NSString stringWithFormat:@"Vence: %@", [NSDateFormatter localizedStringFromDate:date
-                                                               dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];
+    if (!_authorized) { _licenseInfo.text = nil; return; }
+    if (_licensePermanent) {
+        _licenseInfo.text = @"Key: Permanente ∞";
+        return;
+    }
+    if (!_licenseHasExpiry || !_licenseExpiry) {
+        _licenseInfo.text = @"Key activa · vencimiento no disponible";
+        return;
+    }
+    NSTimeInterval seconds = [_licenseExpiry timeIntervalSinceNow];
+    if (seconds <= 0) {
+        _licenseInfo.text = @"Key vencida · 00:00:00";
+        _pathButton.enabled = NO;
+        _saveRouteButton.enabled = NO;
+        _savedRoutesButton.enabled = NO;
+        if (!_checking) [self revalidate];
+        return;
+    }
+    long long total = (long long)ceil(seconds);
+    long long days = total / 86400;
+    int hours = (int)((total % 86400) / 3600);
+    int minutes = (int)((total % 3600) / 60);
+    int secs = (int)(total % 60);
+    if (days > 0)
+        _licenseInfo.text = [NSString stringWithFormat:@"Tiempo de key: %lld d %02d:%02d:%02d", days, hours, minutes, secs];
+    else
+        _licenseInfo.text = [NSString stringWithFormat:@"Tiempo de key: %02d:%02d:%02d", hours, minutes, secs];
+}
+
+- (void)updateLicenseFromPayload:(NSDictionary *)payload
+{
+    _licensePermanent = [payload[@"permanent"] boolValue];
+    _licenseExpiry = nil;
+    _licenseHasExpiry = NO;
+    if (!_licensePermanent) {
+        NSString *expires = [payload[@"expires_at"] isKindOfClass:NSString.class] ? payload[@"expires_at"] : nil;
+        if (expires.length) {
+            NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
+            formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+            NSDate *date = [formatter dateFromString:expires];
+            if (!date) {
+                formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+                date = [formatter dateFromString:expires];
+            }
+            _licenseExpiry = date;
+            _licenseHasExpiry = date != nil;
+        }
+    }
+    [self refreshLicenseCountdown];
 }
 
 - (void)activateKey
@@ -9698,7 +9768,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         self->_saveRouteButton.enabled = YES;
         self->_savedRoutesButton.enabled = YES;
         if (status == 200 && [payload[@"valid"] isKindOfClass:NSNumber.class] && [payload[@"valid"] boolValue]) {
-            [self setAuthorized:YES message:@"Licencia verificada" info:[self licenseDetail:payload]];
+            [self setAuthorized:YES message:@"Licencia verificada" info:nil];
+            [self updateLicenseFromPayload:payload];
         } else {
             if (status == 401 || status == 403) wq_panther_store(@"session_token", nil);
             NSString *message = status == 0 ? @"No se pudo conectar. Acceso bloqueado hasta verificar la licencia."
