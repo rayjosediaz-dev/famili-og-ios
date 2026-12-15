@@ -2143,9 +2143,18 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
 {
     [super viewDidLoad];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
-    if (wq_prism_enabled()) {
+    // All folder levels share the same wallpaper as Panther's authorized menu.
+    NSString *wallpaperPath = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+    UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
+    if (wallpaper) {
+        UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
+        background.contentMode = UIViewContentModeScaleAspectFill;
+        background.clipsToBounds = YES;
+        background.tag = 0x50414E54; // PANT: preserve background behind empty states.
+        wq_set_table_wallpaper(self.tableView, background);
+    } else if (wq_prism_enabled()) {
         wq_prism_install_background(self);
-        self.tableView.backgroundColor = [UIColor clearColor];
+        self.tableView.backgroundColor = UIColor.clearColor;
     }
     self.refreshControl = [UIRefreshControl new];
     [self.refreshControl addTarget:self action:@selector(userRefresh) forControlEvents:UIControlEventValueChanged];
@@ -3537,7 +3546,7 @@ static NSString *wq_sqlite_set_key(NSString *path)
 {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"item"]
         ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"item"];
-    cell.backgroundColor = wq_prism_enabled() ? [UIColor clearColor] : nil;
+    cell.backgroundColor = [UIColor clearColor];
     UIListContentConfiguration *c = cell.defaultContentConfiguration;
     if (_error) {
         c.text = WQLocalizedNullable(@"Cannot open this folder");
@@ -9417,6 +9426,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     UITextField *_keyField;
     UIButton *_activateButton;
     UIButton *_pathButton;
+    UITextField *_routeField;
     UIButton *_logoutButton;
     UILabel *_message;
     UILabel *_licenseInfo;
@@ -9494,6 +9504,27 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_activateButton addTarget:self action:@selector(activateKey) forControlEvents:UIControlEventTouchUpInside];
     [_activateButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
 
+    // Keep navigation inline: users type or paste an absolute path in this field.
+    _routeField = [UITextField new];
+    _routeField.borderStyle = UITextBorderStyleRoundedRect;
+    _routeField.attributedPlaceholder = [[NSAttributedString alloc]
+        initWithString:@"Escribe o pega la ruta aquí"
+           attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:0.8 alpha:1]}];
+    _routeField.textColor = UIColor.whiteColor;
+    _routeField.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.88];
+    _routeField.layer.cornerRadius = 12;
+    _routeField.layer.borderWidth = 1;
+    _routeField.layer.borderColor = self.view.tintColor.CGColor;
+    _routeField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _routeField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _routeField.spellCheckingType = UITextSpellCheckingTypeNo;
+    _routeField.keyboardType = UIKeyboardTypeURL;
+    _routeField.returnKeyType = UIReturnKeyGo;
+    _routeField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    _routeField.delegate = self;
+    _routeField.hidden = YES;
+    [_routeField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+
     _pathButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_pathButton setTitle:@"Ir a ruta" forState:UIControlStateNormal];
     [_pathButton setImage:[UIImage systemImageNamed:@"arrow.right.circle.fill"] forState:UIControlStateNormal];
@@ -9527,7 +9558,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     }
     [_logoutButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, heading, explain, _keyField,
-                                                                           _activateButton, _pathButton, _licenseInfo,
+                                                                           _activateButton, _licenseInfo, _routeField, _pathButton,
                                                                            _logoutButton, _message]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
@@ -9577,9 +9608,10 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_validationTimer invalidate];
 }
 
-- (BOOL)textFieldShouldReturn:(UITextField *__unused)textField
+- (BOOL)textFieldShouldReturn:(UITextField * )textField
 {
-    [self activateKey];
+    if (textField == _routeField) [self goToPath];
+    else [self activateKey];
     return NO;
 }
 
@@ -9590,6 +9622,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _keyField.hidden = yes;
     _activateButton.hidden = yes;
     _pathButton.hidden = !yes;
+    _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
     _licenseInfo.hidden = !yes || !info.length;
     _licenseInfo.text = info;
@@ -9716,12 +9749,20 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
 - (void)goToPath
 {
     if (!_authorized || _checking) return;
+    NSString *typedPath = [_routeField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!typedPath.length || ![typedPath hasPrefix:@"/"]) {
+        _message.text = @"Escribe o pega una ruta absoluta que comience por /.";
+        [_routeField becomeFirstResponder];
+        return;
+    }
+    [_routeField resignFirstResponder];
     __weak typeof(self) weakSelf = self;
-    wq_present_go_to_path(self, ^(NSString *path) {
+    // Open the typed path directly, without the old picker, list or history.
+    wq_go_to_path_open(self, typedPath, ^(NSString *folder) {
         WQPantherGateViewController *strongSelf = weakSelf;
         if (!strongSelf || !strongSelf->_authorized) return;
-        [strongSelf.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:path title:nil]
-                                                      animated:YES];
+        [strongSelf.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:folder title:nil]
+                                                  animated:YES];
     });
 }
 @end
