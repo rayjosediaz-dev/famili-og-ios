@@ -17,6 +17,10 @@ assert 'wq_go_to_path_open(self, typedPath,' in gate
 assert 'wq_present_go_to_path(self,' not in gate, "License screen must not present the old route selection sheet."
 assert 'pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"' in folder
 assert 'wq_set_table_wallpaper(self.tableView, background);' in folder
+assert 'background.contentMode = UIViewContentModeScaleAspectFill;' in folder
+assert 'background.contentMode = UIViewContentModeScaleAspectFit;' not in folder
+assert '_wallpaper.contentMode = UIViewContentModeScaleAspectFill;' in gate
+assert '_wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFit' not in gate
 assert 'cell.backgroundColor = [UIColor clearColor];' in folder
 assert 'table.backgroundView.tag != 0x50414E54' in ui
 assert 'void wq_set_table_wallpaper(UITableView *table, UIView *wallpaper)' in ui
