@@ -10,7 +10,7 @@ header = (ROOT / "WQUI.h").read_text(encoding="utf-8")
 gate = main.split("@implementation WQPantherGateViewController", 1)[1].split("\n@end", 1)[0]
 folder = main.split("@implementation WQDirViewController", 1)[1].split("\n@end", 1)[0]
 assert 'UITextField *_routeField;' in gate
-assert 'Escribe o pega la ruta aquí' in gate
+assert 'Ruta de acceso' in gate
 assert '_routeField.hidden = !yes;' in gate
 assert 'if (textField == _routeField) [self goToPath];' in gate
 assert 'wq_go_to_path_open(self, typedPath,' in gate
