@@ -9324,6 +9324,29 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     return SecItemAdd((__bridge CFDictionaryRef)entry, NULL) == errSecSuccess;
 }
 
+// Panther saved paths are local bookmarks; they do not grant access or bypass the license.
+static NSString *const kWQPantherSavedRoutesPref = @"WQPantherSavedRoutesV1";
+
+static NSArray<NSDictionary<NSString *, NSString *> *> *wq_panther_saved_routes(void)
+{
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:kWQPantherSavedRoutesPref];
+    if (![stored isKindOfClass:NSArray.class]) return @[];
+    NSMutableArray *valid = [NSMutableArray new];
+    for (id item in stored) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSString *name = item[@"name"], *path = item[@"path"];
+        if (![name isKindOfClass:NSString.class] || ![path isKindOfClass:NSString.class]) continue;
+        if (!name.length || ![path hasPrefix:@"/"]) continue;
+        [valid addObject:@{@"name":name, @"path":path}];
+    }
+    return valid;
+}
+
+static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *> *> *routes)
+{
+    [NSUserDefaults.standardUserDefaults setObject:routes forKey:kWQPantherSavedRoutesPref];
+}
+
 @interface WQPantherGateViewController : UIViewController <UITextFieldDelegate>
 @end
 
@@ -9337,6 +9360,8 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     UITextField *_keyField;
     UIButton *_activateButton;
     UIButton *_pathButton;
+    UIButton *_saveRouteButton;
+    UIButton *_savedRoutesButton;
     UITextField *_routeField;
     UIButton *_logoutButton;
     UILabel *_message;
@@ -9446,6 +9471,20 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_pathButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
     _pathButton.hidden = YES;
 
+    _saveRouteButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_saveRouteButton setTitle:@"Guardar ruta" forState:UIControlStateNormal];
+    [_saveRouteButton setImage:[UIImage systemImageNamed:@"bookmark.fill"] forState:UIControlStateNormal];
+    [_saveRouteButton addTarget:self action:@selector(saveRoute) forControlEvents:UIControlEventTouchUpInside];
+    [_saveRouteButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    _saveRouteButton.hidden = YES;
+
+    _savedRoutesButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_savedRoutesButton setTitle:@"Mis rutas guardadas" forState:UIControlStateNormal];
+    [_savedRoutesButton setImage:[UIImage systemImageNamed:@"folder.fill"] forState:UIControlStateNormal];
+    [_savedRoutesButton addTarget:self action:@selector(showSavedRoutes) forControlEvents:UIControlEventTouchUpInside];
+    [_savedRoutesButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    _savedRoutesButton.hidden = YES;
+
     _logoutButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_logoutButton setTitle:@"Cambiar licencia" forState:UIControlStateNormal];
     [_logoutButton addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
@@ -9463,7 +9502,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _licenseInfo.textAlignment = NSTextAlignmentCenter;
     _licenseInfo.hidden = YES;
 
-    for (UIButton *button in @[_activateButton, _pathButton]) {
+    for (UIButton *button in @[_activateButton, _pathButton, _saveRouteButton, _savedRoutesButton]) {
         button.backgroundColor = [UIColor colorWithRed:0.67 green:0.035 blue:0.08 alpha:0.96];
         button.tintColor = UIColor.whiteColor;
         [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -9472,7 +9511,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_logoutButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, heading, explain, _keyField,
                                                                            _activateButton, _licenseInfo, _routeField, _pathButton,
-                                                                           _logoutButton, _message]];
+                                                                           _saveRouteButton, _savedRoutesButton, _logoutButton, _message]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
     stack.spacing = 9;
@@ -9548,6 +9587,8 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _keyField.hidden = yes;
     _activateButton.hidden = yes;
     _pathButton.hidden = !yes;
+    _saveRouteButton.hidden = !yes;
+    _savedRoutesButton.hidden = !yes;
     _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
     _licenseInfo.hidden = !yes || !info.length;
@@ -9647,11 +9688,15 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     // Never reset an already open folder merely because a periodic check ran.
     // A denied response below will close it; until then, new entry is disabled.
     _pathButton.enabled = NO;
+    _saveRouteButton.enabled = NO;
+    _savedRoutesButton.enabled = NO;
     _message.text = @"Comprobando la licencia con ultimo-server…";
     [self requestPath:@"/v1/license/status" method:@"GET" json:nil token:token
           completion:^(NSInteger status, NSDictionary *payload) {
         self->_checking = NO;
         self->_pathButton.enabled = YES;
+        self->_saveRouteButton.enabled = YES;
+        self->_savedRoutesButton.enabled = YES;
         if (status == 200 && [payload[@"valid"] isKindOfClass:NSNumber.class] && [payload[@"valid"] boolValue]) {
             [self setAuthorized:YES message:@"Licencia verificada" info:[self licenseDetail:payload]];
         } else {
@@ -9671,6 +9716,170 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     wq_panther_store(@"license_key", nil);
     _keyField.text = @"";
     [self setAuthorized:NO message:@"Introduce otra key para continuar." info:nil];
+}
+
+- (void)saveRoute
+{
+    if (!_authorized || _checking) return;
+    NSString *path = [_routeField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![path hasPrefix:@"/"] || [path containsString:@"\\n"]) {
+        [self routeAlert:@"Ruta inválida" detail:@"Escribe una ruta absoluta que comience por /."];
+        return;
+    }
+    path = path.stringByStandardizingPath;
+    UIAlertController *prompt = [UIAlertController alertControllerWithTitle:@"Guardar ruta"
+        message:@"Ponle el nombre que quieras a esta ruta." preferredStyle:UIAlertControllerStyleAlert];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"Ejemplo: Mi carpeta";
+        field.text = path.lastPathComponent.length ? path.lastPathComponent : @"Mi ruta";
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Guardar" style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+        WQPantherGateViewController *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_authorized) return;
+        NSString *name = [prompt.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!name.length) { [strongSelf routeAlert:@"Nombre vacío" detail:@"Escribe un nombre para guardar la ruta."]; return; }
+        NSMutableArray *routes = [wq_panther_saved_routes() mutableCopy];
+        NSUInteger existing = [routes indexOfObjectPassingTest:^BOOL(NSDictionary *item, NSUInteger __unused idx, BOOL *__unused stop) {
+            return [item[@"path"] isEqualToString:path];
+        }];
+        NSDictionary *entry = @{@"name":name, @"path":path};
+        if (existing != NSNotFound) [routes replaceObjectAtIndex:existing withObject:entry];
+        else [routes insertObject:entry atIndex:0];
+        wq_panther_store_routes(routes);
+        [strongSelf routeAlert:@"Ruta guardada" detail:[NSString stringWithFormat:@"%@ se agregó a Mis rutas guardadas.", name]];
+    }]];
+    [self presentViewController:prompt animated:YES completion:nil];
+}
+
+- (void)routeAlert:(NSString *)title detail:(NSString *)detail
+{
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:detail
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Aceptar" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showSavedRoutes
+{
+    if (!_authorized || _checking) return;
+    NSArray<NSDictionary<NSString *, NSString *> *> *routes = wq_panther_saved_routes();
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Mis rutas guardadas"
+        message:routes.count ? @"Selecciona una ruta para abrirla. Mantén sus nombres aquí para encontrarlas fácilmente." : @"Aún no tienes rutas guardadas."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSDictionary *route in routes) {
+        NSString *name = route[@"name"], *path = route[@"path"];
+        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+            WQPantherGateViewController *strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_authorized || strongSelf->_checking) return;
+            strongSelf->_routeField.text = path;
+            [strongSelf goToPath];
+        }]];
+    }
+    if (routes.count) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Editar o eliminar rutas" style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+            [weakSelf manageSavedRoutes];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cerrar" style:UIAlertActionStyleCancel handler:nil]];
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover) { popover.sourceView = _savedRoutesButton; popover.sourceRect = _savedRoutesButton.bounds; }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)manageSavedRoutes
+{
+    if (!_authorized || _checking) return;
+    NSArray *routes = wq_panther_saved_routes();
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Administrar rutas"
+        message:@"Selecciona la ruta que quieras renombrar o eliminar."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSDictionary *entry in routes) {
+        NSString *name = entry[@"name"], *path = entry[@"path"];
+        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+            [weakSelf editSavedRoute:path];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cerrar" style:UIAlertActionStyleCancel handler:nil]];
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover) { popover.sourceView = _savedRoutesButton; popover.sourceRect = _savedRoutesButton.bounds; }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)editSavedRoute:(NSString *)path
+{
+    if (!_authorized || _checking) return;
+    NSDictionary *entry = nil;
+    for (NSDictionary *route in wq_panther_saved_routes())
+        if ([route[@"path"] isEqualToString:path]) { entry = route; break; }
+    if (!entry) return;
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:entry[@"name"]
+        message:path preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cambiar nombre" style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+        [weakSelf renameSavedRoute:path];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Eliminar ruta guardada" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *__unused action) {
+        [weakSelf confirmDeleteSavedRoute:path];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    UIPopoverPresentationController *popover = menu.popoverPresentationController;
+    if (popover) { popover.sourceView = _savedRoutesButton; popover.sourceRect = _savedRoutesButton.bounds; }
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)renameSavedRoute:(NSString *)path
+{
+    if (!_authorized || _checking) return;
+    NSString *oldName = nil;
+    for (NSDictionary *route in wq_panther_saved_routes())
+        if ([route[@"path"] isEqualToString:path]) { oldName = route[@"name"]; break; }
+    if (!oldName) return;
+    UIAlertController *prompt = [UIAlertController alertControllerWithTitle:@"Cambiar nombre" message:path
+        preferredStyle:UIAlertControllerStyleAlert];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) { field.text = oldName; }];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Guardar" style:UIAlertActionStyleDefault handler:^(UIAlertAction *__unused action) {
+        WQPantherGateViewController *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_authorized) return;
+        NSString *name = [prompt.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!name.length) { [strongSelf routeAlert:@"Nombre vacío" detail:@"Introduce un nombre válido."]; return; }
+        NSMutableArray *routes = [wq_panther_saved_routes() mutableCopy];
+        for (NSUInteger i = 0; i < routes.count; i++) {
+            if ([routes[i][@"path"] isEqualToString:path]) {
+                routes[i] = @{@"name":name, @"path":path};
+                break;
+            }
+        }
+        wq_panther_store_routes(routes);
+    }]];
+    [self presentViewController:prompt animated:YES completion:nil];
+}
+
+- (void)confirmDeleteSavedRoute:(NSString *)path
+{
+    if (!_authorized || _checking) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Eliminar ruta guardada"
+        message:@"Solo se elimina el acceso guardado; los archivos originales no se borran."
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Eliminar" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *__unused action) {
+        WQPantherGateViewController *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_authorized) return;
+        NSMutableArray *routes = [wq_panther_saved_routes() mutableCopy];
+        NSIndexSet *indices = [routes indexesOfObjectsPassingTest:^BOOL(NSDictionary *entry, NSUInteger __unused idx, BOOL *__unused stop) {
+            return [entry[@"path"] isEqualToString:path];
+        }];
+        [routes removeObjectsAtIndexes:indices];
+        wq_panther_store_routes(routes);
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)goToPath
