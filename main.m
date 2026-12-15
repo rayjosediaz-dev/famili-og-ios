@@ -9329,6 +9329,9 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
 
 @implementation WQPantherGateViewController {
     UIImageView *_wallpaper;
+    UIImageView *_gateIcon;
+    NSLayoutConstraint *_gateCenter;
+    NSLayoutConstraint *_gateBottom;
     UILabel *_heading;
     UILabel *_explain;
     UITextField *_keyField;
@@ -9357,7 +9360,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _wallpaper.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_wallpaper];
     UIView *shade = [UIView new];
-    shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.28];
+    shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.08];
     shade.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:shade];
     for (UIView *layer in @[_wallpaper, shade]) {
@@ -9371,6 +9374,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     self.navigationItem.hidesBackButton = YES;
 
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.shield.fill"]];
+    _gateIcon = icon;
     icon.tintColor = self.view.tintColor;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     [icon.heightAnchor constraintEqualToConstant:64].active = YES;
@@ -9417,7 +9421,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _routeField = [UITextField new];
     _routeField.borderStyle = UITextBorderStyleRoundedRect;
     _routeField.attributedPlaceholder = [[NSAttributedString alloc]
-        initWithString:@"Escribe o pega la ruta aquí"
+        initWithString:@"Ruta de acceso"
            attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:0.8 alpha:1]}];
     _routeField.textColor = UIColor.whiteColor;
     _routeField.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.88];
@@ -9435,15 +9439,15 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_routeField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
 
     _pathButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_pathButton setTitle:@"Ir a ruta" forState:UIControlStateNormal];
+    [_pathButton setTitle:@"Abrir ruta" forState:UIControlStateNormal];
     [_pathButton setImage:[UIImage systemImageNamed:@"arrow.right.circle.fill"] forState:UIControlStateNormal];
-    _pathButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
+    _pathButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     [_pathButton addTarget:self action:@selector(goToPath) forControlEvents:UIControlEventTouchUpInside];
-    [_pathButton.heightAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
+    [_pathButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
     _pathButton.hidden = YES;
 
     _logoutButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_logoutButton setTitle:@"Cambiar key" forState:UIControlStateNormal];
+    [_logoutButton setTitle:@"Cambiar licencia" forState:UIControlStateNormal];
     [_logoutButton addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
     _logoutButton.hidden = YES;
 
@@ -9471,12 +9475,12 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
                                                                            _logoutButton, _message]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
-    stack.spacing = 16;
+    stack.spacing = 9;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *panel = [UIView new];
-    panel.backgroundColor = [UIColor colorWithWhite:0.025 alpha:0.79];
+    panel.backgroundColor = [UIColor colorWithWhite:0.025 alpha:0.38];
     panel.layer.cornerRadius = 20;
-    panel.layer.borderWidth = 1;
+    panel.layer.borderWidth = 0;
     panel.layer.borderColor = [UIColor colorWithRed:0.65 green:0.12 blue:0.16 alpha:0.8].CGColor;
     panel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:panel];
@@ -9490,8 +9494,11 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [NSLayoutConstraint activateConstraints:@[
         [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:24],
         [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-24],
-        [stack.centerYAnchor constraintEqualToAnchor:guide.centerYAnchor],
+        [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:20],
     ]];
+    _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:guide.centerYAnchor];
+    _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
+    _gateCenter.active = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     __weak typeof(self) weakSelf = self;
@@ -9506,9 +9513,18 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    // Fit the complete Itachi artwork instead of cropping its center.
-    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
-    _heading.text = authorized ? @"PANTHER" : @"Acceso con key";
+    if (authorized && _wallpaper.image.CGImage) {
+        CGImageRef source = _wallpaper.image.CGImage;
+        CGFloat w = CGImageGetWidth(source), h = CGImageGetHeight(source);
+        CGImageRef crop = CGImageCreateWithImageInRect(source, CGRectMake(w * 0.48, 0, w * 0.52, h));
+        if (crop) { _wallpaper.image = [UIImage imageWithCGImage:crop]; CGImageRelease(crop); }
+    }
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
+    _heading.text = authorized ? @"JXR PANTHER" : @"Acceso con key";
+    _gateIcon.hidden = authorized;
+    _gateCenter.active = NO;
+    _gateBottom.active = NO;
+    if (authorized) _gateBottom.active = YES; else _gateCenter.active = YES;
     _explain.hidden = authorized;
 }
 
@@ -9535,8 +9551,9 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
     _licenseInfo.hidden = !yes || !info.length;
-    _licenseInfo.text = info;
+    _licenseInfo.text = yes ? @"Acceso autorizado" : info;
     _message.text = message;
+    _message.hidden = yes;
     if (!yes && self.navigationController.viewControllers.count > 1) {
         // A revoked/expired license must not leave a folder screen open.
         [self.navigationController popToRootViewControllerAnimated:NO];
