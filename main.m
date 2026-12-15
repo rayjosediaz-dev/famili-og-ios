@@ -2151,8 +2151,8 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        // Show the full subject and red moon; no right-side crop or photo overlay.
-        background.contentMode = UIViewContentModeScaleAspectFit;
+        // Fill the folder viewport edge-to-edge without stretching or letterboxing.
+        background.contentMode = UIViewContentModeScaleAspectFill;
         background.layer.contentsRect = CGRectMake(0, 0, 1, 1);
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
@@ -9631,8 +9631,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     if (!path && authorized) path = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    // Preserve the entire central figure and moon on the authorized route menu.
-    _wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFit : UIViewContentModeScaleAspectFill;
+    // Fill the route menu edge-to-edge while preserving the source image aspect ratio.
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
     _wallpaperX.constant = 0;
     _heading.text = @"JXR PANTHER";
     _gateIcon.hidden = authorized;
