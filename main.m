@@ -2150,6 +2150,9 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
         // Show the complete Itachi artwork, centered without aggressive cropping.
         background.contentMode = UIViewContentModeScaleAspectFit;
+        // Preserve the full Itachi figure without stretching or cropping it.
+        // The table wallpaper fills each folder screen edge to edge.
+        background.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -9470,7 +9473,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UIToolbar *keyboardToolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
     keyboardToolbar.barStyle = UIBarStyleBlack;
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithTitle:@"Ocultar teclado" style:UIBarButtonItemStyleDone target:self action:@selector(dismissPantherKeyboard)];
+    UIBarButtonItem *hideKeyboard = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"keyboard.chevron.compact.down"] style:UIBarButtonItemStylePlain target:self action:@selector(dismissPantherKeyboard)];
+    hideKeyboard.accessibilityLabel = @"Ocultar teclado";
     keyboardToolbar.items = @[flex, hideKeyboard];
     _routeField.inputAccessoryView = keyboardToolbar;
     _keyField.inputAccessoryView = keyboardToolbar;
@@ -9537,6 +9541,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _gateScroll = [UIScrollView new];
     _gateScroll.translatesAutoresizingMaskIntoConstraints = NO;
     _gateScroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    // Keep scrolling smooth while the input accessory icon dismisses the keyboard.
     _gateScroll.showsVerticalScrollIndicator = NO;
     [self.view addSubview:_gateScroll];
     [_gateScroll addSubview:panel];
@@ -9561,7 +9566,10 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         [stack.centerYAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:180],
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
-    _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
+    _gateCenter.priority = UILayoutPriorityDefaultHigh;
+    // Keep the route controls near the bottom, leaving Itachi visible above them.
+    _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-28];
+    _gateBottom.priority = UILayoutPriorityDefaultHigh;
     _gateCenter.active = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -9581,6 +9589,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
     // Keep each artwork complete, like the folder route wallpaper.
+    // AspectFit shows the full Goku / Itachi artwork without cropping or distortion.
     _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
     _heading.text = authorized ? @"JXR PANTHER" : @"Acceso con key";
     _gateIcon.hidden = authorized;
