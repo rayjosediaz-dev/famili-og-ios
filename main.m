@@ -2148,8 +2148,8 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
-        // Crop the wallpaper to fill while keeping Itachi centered.
-        background.contentMode = UIViewContentModeScaleAspectFill;
+        // Show the complete Itachi artwork, centered without aggressive cropping.
+        background.contentMode = UIViewContentModeScaleAspectFit;
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
         background.tag = 0x50414E54; // PANT: preserve background behind empty states.
@@ -2288,14 +2288,14 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 // slashes (the navigation bar's prompt shrank it until unreadable). Tap to copy.
 - (void)updateHeader
 {
-    // Show only files and folders. Retain a small progress indicator while scanning.
+    // The Panther route intentionally has a clean, wallpaper-only background.
     CGFloat width = self.tableView.bounds.size.width ?: self.view.bounds.size.width;
     if (!_headerBox) {
         _headerBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 0)];
         _scanBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
         [_headerBox addSubview:_scanBar];
     }
-    BOOL showBar = _scanStatus.length && _scanFraction >= 0;
+    BOOL showBar = NO; // No status strip over Itachi.
     _scanBar.hidden = !showBar;
     CGFloat height = showBar ? 8 : 0;
     if (showBar) {
@@ -2438,6 +2438,10 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 // or a search or Show filter that matches nothing.
 - (void)updateEmptyState
 {
+    // Hide all empty/error hints: only the wallpaper is visible in a route.
+    self.contentUnavailableConfiguration = nil;
+    wq_set_table_empty_state(self.tableView, nil, nil, nil);
+    return;
     NSString *symbol = nil, *title = nil, *detail = nil;
     BOOL search = NO;
     if (_all && !_error && !_items.count) {
@@ -2476,7 +2480,7 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 
 - (NSArray<NSString *> *)sectionIndexTitlesForTableView:(UITableView *)tableView
 {
-    return _selectingBackups || _selectingFiles || _error ? nil : _indexTitles;
+    return nil; // No alphabet index for hidden files.
 }
 
 - (NSInteger)tableView:(UITableView *)tableView sectionForSectionIndexTitle:(NSString *)title atIndex:(NSInteger)index
@@ -2614,7 +2618,7 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 
 - (BOOL)wq_wantsToolbar
 {
-    return _selectingFiles || gWQMovePaths.count > 0;
+    return NO; // The route screen exposes only Import Files.
 }
 
 - (BOOL)canMoveHere
@@ -2631,7 +2635,11 @@ static void wq_dismiss_hud(UIAlertController *hud, void (^finish)(void))
 
 - (void)updateToolbar
 {
-    _fileSelectItem.enabled = !_error && _all.count > 0;
+    _fileSelectItem.enabled = NO;
+    self.toolbarItems = nil;
+    if (self.navigationController.topViewController == self)
+        [self.navigationController setToolbarHidden:YES animated:NO];
+    return;
     UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
     if (_selectingFiles) {
         BOOL any = _selectedFiles.count > 0;
@@ -9496,7 +9504,8 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     NSString *name = authorized ? @"menu" : @"login";
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    _wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFill : UIViewContentModeScaleAspectFit;
+    // Fit the complete Itachi artwork instead of cropping its center.
+    _wallpaper.contentMode = UIViewContentModeScaleAspectFit;
     _heading.text = authorized ? @"PANTHER" : @"Acceso con key";
     _explain.hidden = authorized;
 }
