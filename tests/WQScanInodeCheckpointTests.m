@@ -10,7 +10,6 @@ CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlemen
 static NSString *mode;
 static _Atomic unsigned long calls;
 static dispatch_semaphore_t blockedChunk;
-static _Atomic BOOL firstChunkBlocked;
 ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode)
 {
     (void)fsid;
@@ -19,7 +18,6 @@ ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode
     BOOL gapCrash = [mode isEqual:@"gap-crash"];
     if ((prefixCrash && inode == 32769) || (gapCrash && inode == 1)) {
         // The blocked chunk must never complete before its sibling publishes.
-        atomic_store(&firstChunkBlocked, YES);
         dispatch_semaphore_wait(blockedChunk, DISPATCH_TIME_FOREVER);
     }
     if ([mode isEqual:@"prefix-resume"] && inode > 1 && inode < 32769) {
