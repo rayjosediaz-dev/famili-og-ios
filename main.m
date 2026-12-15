@@ -9558,6 +9558,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         [stack.widthAnchor constraintEqualToAnchor:frame.widthAnchor constant:-48],
         [stack.topAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:36],
         [stack.bottomAnchor constraintLessThanOrEqualToAnchor:guide.bottomAnchor constant:-24],
+        [stack.centerYAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:180],
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-24];
