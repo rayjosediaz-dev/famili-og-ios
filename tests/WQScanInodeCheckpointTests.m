@@ -17,7 +17,7 @@ ssize_t WQFixtureGetPath(char *buffer, size_t size, fsid_t *fsid, uint64_t inode
     BOOL prefixCrash = [mode isEqual:@"prefix-crash"];
     BOOL gapCrash = [mode isEqual:@"gap-crash"];
     if ((prefixCrash && inode == 32769) || (gapCrash && inode == 1)) {
-        // Hold one chunk until the other worker finishes and commits it.
+        // The blocked chunk must never complete before its sibling publishes.
         dispatch_semaphore_wait(blockedChunk, DISPATCH_TIME_FOREVER);
     }
     if ([mode isEqual:@"prefix-resume"] && inode > 1 && inode < 32769) {
