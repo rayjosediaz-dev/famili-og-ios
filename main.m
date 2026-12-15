@@ -9541,6 +9541,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _gateScroll = [UIScrollView new];
     _gateScroll.translatesAutoresizingMaskIntoConstraints = NO;
     _gateScroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    // Keep scrolling smooth while the input accessory icon dismisses the keyboard.
     _gateScroll.showsVerticalScrollIndicator = NO;
     [self.view addSubview:_gateScroll];
     [_gateScroll addSubview:panel];
@@ -9565,8 +9566,10 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
         [stack.centerYAnchor constraintGreaterThanOrEqualToAnchor:guide.topAnchor constant:180],
     ]];
     _gateCenter = [stack.centerYAnchor constraintEqualToAnchor:frame.centerYAnchor];
+    _gateCenter.priority = UILayoutPriorityDefaultHigh;
     // Keep the route controls near the bottom, leaving Itachi visible above them.
     _gateBottom = [stack.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor constant:-28];
+    _gateBottom.priority = UILayoutPriorityDefaultHigh;
     _gateCenter.active = YES;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(revalidate)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
