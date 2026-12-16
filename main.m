@@ -2153,6 +2153,8 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
         // Fill the folder viewport edge-to-edge without stretching or letterboxing.
         background.contentMode = UIViewContentModeScaleAspectFill;
+        background.layer.magnificationFilter = kCAFilterLinear;
+        background.layer.minificationFilter = kCAFilterTrilinear;
         background.layer.contentsRect = CGRectMake(0, 0, 1, 1);
         background.backgroundColor = UIColor.blackColor;
         background.clipsToBounds = YES;
@@ -9634,6 +9636,10 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     if (!path && authorized) path = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
     _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
+    // The original Itachi asset is low-resolution: use high-quality bilinear
+    // sampling when the wallpaper is enlarged to full-screen dimensions.
+    _wallpaper.layer.magnificationFilter = kCAFilterLinear;
+    _wallpaper.layer.minificationFilter = kCAFilterTrilinear;
     // Fill the route menu edge-to-edge while preserving the source image aspect ratio.
     _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
     _wallpaperX.constant = 0;
