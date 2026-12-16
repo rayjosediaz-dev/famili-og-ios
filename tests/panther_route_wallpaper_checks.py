@@ -15,7 +15,18 @@ assert '_routeField.hidden = !yes;' in gate
 assert 'if (textField == _routeField) [self goToPath];' in gate
 assert 'wq_go_to_path_open(self, typedPath,' in gate
 assert 'wq_present_go_to_path(self,' not in gate, "License screen must not present the old route selection sheet."
-assert 'pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"' in folder
+assert 'UIImage *wallpaper = wq_panther_itachi_wallpaper();' in folder
+assert 'pathForResource:@"itachi" ofType:@"jpg" inDirectory:@"PantherBackgrounds"' in main
+assert 'CGImageCreateWithImageInRect(original, crop)' in main
+assert 'CGContextDrawRadialGradient(context, glow, eye, 0, eye, radius, 0)' in main
+assert '_wallpaper.image = authorized ? wq_panther_itachi_wallpaper()' in gate
+assert '_licenseInfo.hidden = !yes;' in gate
+assert 'scheduledTimerWithTimeInterval:1 repeats:YES' in gate
+assert '[self updateLicenseFromPayload:payload];' in gate
+assert 'NSRunLoopCommonModes' in gate
+assert '_licenseInfo.textColor = [UIColor colorWithRed:0.07 green:0.57 blue:1.0 alpha:1];' in gate
+assert '_heading.text = @"JXR Famili OG";' in gate
+assert 'blink.autoreverses = YES;' in gate
 assert 'wq_set_table_wallpaper(self.tableView, background);' in folder
 assert 'background.contentMode = UIViewContentModeScaleAspectFill;' in folder
 assert 'background.contentMode = UIViewContentModeScaleAspectFit;' not in folder

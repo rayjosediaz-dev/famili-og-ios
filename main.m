@@ -2062,6 +2062,64 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
 - (BOOL)wq_wantsToolbar;
 @end
 
+
+/*
+ * A single high-resolution, right-focused Itachi image is shared by the route
+ * menu and every nested folder.  The original 1920x1200 art is kept in the
+ * bundle; crop it in pixels (without enlarging the 240x344 preview) and draw
+ * subtle Sharingan light around the two existing red eyes.
+ */
+static UIImage *wq_panther_itachi_wallpaper(void)
+{
+    static UIImage *wallpaper;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [NSBundle.mainBundle pathForResource:@"itachi" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+        if (!path) path = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+        UIImage *source = path ? [UIImage imageWithContentsOfFile:path] : nil;
+        CGImageRef original = source.CGImage;
+        if (!original) { wallpaper = source; return; }
+        size_t width = CGImageGetWidth(original);
+        size_t height = CGImageGetHeight(original);
+        // Never magnify a low-resolution preview and call it high-definition.
+        if (width < 1200 || height < 900) { wallpaper = source; return; }
+        CGRect crop = CGRectMake(floor(width * 0.58), 0, floor(width * 0.40), height);
+        CGImageRef image = CGImageCreateWithImageInRect(original, crop);
+        if (!image) { wallpaper = source; return; }
+        UIImage *portrait = [UIImage imageWithCGImage:image scale:1 orientation:UIImageOrientationUp];
+        CGImageRelease(image);
+
+        UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+        format.scale = 1;
+        format.opaque = YES;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:portrait.size format:format];
+        wallpaper = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+            [portrait drawAtPoint:CGPointZero];
+            CGContextRef context = rendererContext.CGContext;
+            CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+            CGFloat stops[] = {0.0, 0.16, 0.48, 1.0};
+            CGFloat rgba[] = {
+                1.0, 0.23, 0.25, 0.97,
+                1.0, 0.01, 0.04, 0.88,
+                0.96, 0.00, 0.02, 0.40,
+                0.75, 0.00, 0.01, 0.00
+            };
+            CGGradientRef glow = CGGradientCreateWithColorComponents(colorSpace, rgba, stops, 4);
+            CGFloat eyesX[] = {0.767, 0.783};
+            for (NSUInteger i = 0; i < 2; i++) {
+                CGPoint eye = CGPointMake(width * eyesX[i] - crop.origin.x, height * 0.118);
+                CGFloat radius = width * 0.018;
+                CGContextDrawRadialGradient(context, glow, eye, 0, eye, radius, 0);
+                CGContextSetFillColorWithColor(context, [UIColor colorWithRed:1 green:0.12 blue:0.15 alpha:0.95].CGColor);
+                CGContextFillEllipseInRect(context, CGRectMake(eye.x - 2, eye.y - 2, 4, 4));
+            }
+            CGGradientRelease(glow);
+            CGColorSpaceRelease(colorSpace);
+        }];
+    });
+    return wallpaper;
+}
+
 @implementation WQDirViewController {
     NSString *_path;
     NSArray<WQItem *> *_all;     // everything in the folder
@@ -2146,9 +2204,7 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
     [super viewDidLoad];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
     // All folder levels share the icon-free Itachi wallpaper with the route menu.
-    NSString *wallpaperPath = [NSBundle.mainBundle pathForResource:@"itachi" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
-    if (!wallpaperPath) wallpaperPath = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
-    UIImage *wallpaper = wallpaperPath ? [UIImage imageWithContentsOfFile:wallpaperPath] : nil;
+    UIImage *wallpaper = wq_panther_itachi_wallpaper();
     if (wallpaper) {
         UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
         // Fill the folder viewport edge-to-edge without stretching or letterboxing.
@@ -9519,8 +9575,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _licenseInfo.textColor = [UIColor colorWithWhite:0.94 alpha:1];
     _licenseInfo.numberOfLines = 0;
     _licenseInfo.textAlignment = NSTextAlignmentRight;
-    _licenseInfo.hidden = YES;
-    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightSemibold];
+    _licenseInfo.hidden = YES; // Shown once server verification authorizes the key.
+    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
     _licenseInfo.adjustsFontSizeToFitWidth = YES;
     _licenseInfo.minimumScaleFactor = 0.55;
     _licenseInfo.textColor = [UIColor colorWithRed:0.07 green:0.57 blue:1.0 alpha:1];
@@ -9627,17 +9683,16 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _countdownTimer = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *__unused timer) {
         [weakSelf refreshLicenseCountdown];
     }];
+    // Keep the second-by-second display moving during menu touch/scroll tracking.
+    [NSRunLoop.mainRunLoop addTimer:_countdownTimer forMode:NSRunLoopCommonModes];
     [self revalidate];
 }
 
 - (void)updateWallpaper:(BOOL)authorized
 {
-    NSString *name = authorized ? @"itachi" : @"login";
-    NSString *path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
-    if (!path && authorized) path = [NSBundle.mainBundle pathForResource:@"menu" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
-    _wallpaper.image = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    // The original Itachi asset is low-resolution: use high-quality bilinear
-    // sampling when the wallpaper is enlarged to full-screen dimensions.
+    NSString *path = [NSBundle.mainBundle pathForResource:@"login" ofType:@"jpg" inDirectory:@"PantherBackgrounds"];
+    _wallpaper.image = authorized ? wq_panther_itachi_wallpaper() : (path ? [UIImage imageWithContentsOfFile:path] : nil);
+    // The route background is now rendered from high-resolution source pixels.
     _wallpaper.layer.magnificationFilter = kCAFilterLinear;
     _wallpaper.layer.minificationFilter = kCAFilterTrilinear;
     // Fill the route menu edge-to-edge while preserving the source image aspect ratio.
@@ -9678,6 +9733,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _routeField.hidden = !yes;
     _logoutButton.hidden = !yes;
     _licenseStatusRow.hidden = !yes;
+    _licenseInfo.hidden = !yes; // Previously always hidden, even with an active key.
     [self refreshLicenseCountdown];
     _message.text = message;
     _message.hidden = yes;
