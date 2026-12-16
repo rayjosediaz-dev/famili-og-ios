@@ -9387,7 +9387,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.title = @""; // Avoid a duplicate navigation-bar title; the panel already displays JXR PANTHER.
+    self.title = @""; // Avoid a duplicate navigation-bar title; the panel already displays JXR Famili OG.
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = [UIColor colorWithRed:1 green:0.24 blue:0.29 alpha:1];
@@ -9423,7 +9423,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UILabel *heading = [UILabel new];
     _heading = heading;
     heading.textColor = UIColor.whiteColor;
-    heading.text = @"JXR PANTHER";
+    heading.text = @"JXR Famili OG";
     heading.font = [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle];
     heading.adjustsFontForContentSizeCategory = YES;
     heading.textAlignment = NSTextAlignmentCenter;
@@ -9516,12 +9516,12 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _licenseInfo = [UILabel new];
     _licenseInfo.textColor = [UIColor colorWithWhite:0.94 alpha:1];
     _licenseInfo.numberOfLines = 0;
-    _licenseInfo.textAlignment = NSTextAlignmentCenter;
+    _licenseInfo.textAlignment = NSTextAlignmentRight;
     _licenseInfo.hidden = YES;
-    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightSemibold];
+    _licenseInfo.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightSemibold];
     _licenseInfo.adjustsFontSizeToFitWidth = YES;
-    _licenseInfo.minimumScaleFactor = 0.7;
-    _licenseInfo.textColor = [UIColor colorWithRed:0.16 green:0.62 blue:1.0 alpha:1];
+    _licenseInfo.minimumScaleFactor = 0.55;
+    _licenseInfo.textColor = [UIColor colorWithRed:0.07 green:0.57 blue:1.0 alpha:1];
 
     _licenseStatusDot = [UIView new];
     _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
@@ -9542,7 +9542,8 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     _licenseStatusTitle = [UILabel new];
     _licenseStatusTitle.text = @"Key activa";
     _licenseStatusTitle.textColor = UIColor.whiteColor;
-    _licenseStatusTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    _licenseStatusTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [_licenseStatusTitle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *statusLine = [[UIStackView alloc] initWithArrangedSubviews:@[_licenseStatusDot, _licenseStatusTitle]];
     statusLine.axis = UILayoutConstraintAxisHorizontal;
     statusLine.alignment = UIStackViewAlignmentCenter;
@@ -9551,7 +9552,9 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     UIStackView *statusColumn = [[UIStackView alloc] initWithArrangedSubviews:@[statusLine, _licenseInfo]];
     statusColumn.axis = UILayoutConstraintAxisHorizontal;
     statusColumn.alignment = UIStackViewAlignmentCenter;
-    statusColumn.distribution = UIStackViewDistributionEqualSpacing;
+    statusColumn.distribution = UIStackViewDistributionFill;
+    [statusLine setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_licenseInfo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     statusColumn.spacing = 12;
     statusColumn.layoutMargins = UIEdgeInsetsMake(12, 14, 12, 14);
     statusColumn.layoutMarginsRelativeArrangement = YES;
@@ -9634,7 +9637,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     // Fill the route menu edge-to-edge while preserving the source image aspect ratio.
     _wallpaper.contentMode = UIViewContentModeScaleAspectFill;
     _wallpaperX.constant = 0;
-    _heading.text = @"JXR PANTHER";
+    _heading.text = @"JXR Famili OG";
     _gateIcon.hidden = authorized;
     _gateCenter.active = NO;
     _gateBottom.active = NO;
@@ -9727,7 +9730,7 @@ static void wq_panther_store_routes(NSArray<NSDictionary<NSString *, NSString *>
     if (!_licenseHasExpiry || !_licenseExpiry) {
         _licenseStatusTitle.text = @"Key activa";
         _licenseStatusDot.backgroundColor = [UIColor colorWithRed:0.12 green:1 blue:0.35 alpha:1];
-        _licenseInfo.text = @"Vencimiento no disponible";
+        _licenseInfo.text = @"--:--:--:--";
         return;
     }
     NSTimeInterval seconds = [_licenseExpiry timeIntervalSinceNow];
