@@ -2222,7 +2222,7 @@ static void WQAppScanWatch(WQScanCancellation *cancellation, NSUInteger lastSeri
             if (!strongSelf) return;
             strongSelf->_openingPantherFolder = NO;
             if (!path.length) {
-                wq_alert(strongSelf, @"Carpeta no disponible", WQVerbatim(failure ?: @"No se encontró una carpeta accesible para este juego."));
+                wq_alert(strongSelf, WQVerbatim(@"Carpeta no disponible"), WQVerbatim(failure ?: @"No se encontró una carpeta accesible para este juego."));
                 return;
             }
             [strongSelf.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:path title:displayName] animated:YES];
