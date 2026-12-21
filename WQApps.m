@@ -1998,7 +1998,11 @@ static void WQAppScanWatch(WQScanCancellation *cancellation, NSUInteger lastSeri
 - (void)rebuildVisibleApps
 {
     NSArray<WQAppItem *> *shown = [_apps ?: @[] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(WQAppItem *a, NSDictionary *__unused b) {
-        return !wq_app_excluded(a.bundleID);   // Settings → Excluded Apps
+        // Only the two requested game entries belong in this visible list.
+        NSString *bundleID = a.bundleID.lowercaseString;
+        BOOL allowed = [bundleID isEqualToString:@"com.dts.freefireth"] ||
+                       [bundleID isEqualToString:@"com.dts.freefiremax"];
+        return allowed && !wq_app_excluded(a.bundleID);
     }]];
     NSInteger filter = [NSUserDefaults.standardUserDefaults integerForKey:kWQAppsFilterPref];
     if (filter > 0) {
