@@ -3508,8 +3508,8 @@ static NSString *wq_sqlite_set_key(NSString *path)
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    // The entries stay in storage, but the Panther interface hides them.
-    return 0;
+    // Display the existing folder entries; report errors as a single non-selectable row.
+    return _error ? 1 : (NSInteger)_items.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath

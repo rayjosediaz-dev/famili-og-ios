@@ -36,6 +36,7 @@ assert 'background.contentMode = UIViewContentModeScaleAspectFit;' not in folder
 assert '_wallpaper.contentMode = UIViewContentModeScaleAspectFill;' in gate
 assert '_wallpaper.contentMode = authorized ? UIViewContentModeScaleAspectFit' not in gate
 assert 'cell.backgroundColor = [UIColor clearColor];' in folder
+assert 'return _error ? 1 : (NSInteger)_items.count;' in folder
 assert 'table.backgroundView.tag != 0x50414E54' in ui
 assert 'void wq_set_table_wallpaper(UITableView *table, UIView *wallpaper)' in ui
 assert 'void wq_set_table_wallpaper(UITableView *table, UIView *wallpaper);' in header
