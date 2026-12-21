@@ -408,17 +408,20 @@ static void wqh_alert(UIViewController *host, NSString *title, NSString *message
 
 #pragma mark Guided hex patches
 
+// This custom menu is presented in Spanish; mark its final text as verbatim.
+// Shared labels such as Cancel still use the existing localization table.
+
 // A guided patch is staged in the same edit map as manual row edits. Saving
 // still uses wq_patch_if_unchanged_get_version (snapshot check + backup).
 - (void)promptHexPatch
 {
     if (_readOnly || [self blockWhileSaving]) return;
     if (!_version) {
-        wqh_alert(self, @"Parche no disponible", @"Abre nuevamente el archivo para verificar su versión.");
+        wqh_alert(self, WQVerbatim(@"Parche no disponible"), WQVerbatim(@"Abre nuevamente el archivo para verificar su versión."));
         return;
     }
-    UIAlertController *alert = wq_alert_controller(@"Aplicar parche HEX",
-        @"Indica la posición (decimal o 0x hexadecimal) y los bytes nuevos. Primero se mostrará una vista previa; no se modifica el archivo hasta que pulses Guardar.",
+    UIAlertController *alert = wq_alert_controller(WQVerbatim(@"Aplicar parche HEX"),
+        WQVerbatim(@"Indica la posición (decimal o 0x hexadecimal) y los bytes nuevos. Primero se mostrará una vista previa; no se modifica el archivo hasta que pulses Guardar."),
         UIAlertControllerStyleAlert);
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = @"Posición: 0x100";
@@ -432,25 +435,25 @@ static void wqh_alert(UIViewController *host, NSString *title, NSString *message
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
     }];
-    [alert addAction:wq_alert_action(@"Cancelar", UIAlertActionStyleCancel, nil)];
+    [alert addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
     __weak UIAlertController *weakAlert = alert;
-    [alert addAction:wq_alert_action(@"Vista previa", UIAlertActionStyleDefault, ^(UIAlertAction *__unused action) {
+    [alert addAction:wq_alert_action(WQVerbatim(@"Vista previa"), UIAlertActionStyleDefault, ^(UIAlertAction *__unused action) {
         if ([self blockWhileSaving] || self->_readOnly) return;
         NSArray<UITextField *> *fields = weakAlert.textFields;
         unsigned long long offset = 0;
         if (!WQHexParseOffset(fields.firstObject.text ?: @"", &offset)) {
-            wqh_alert(self, @"Posición inválida", @"Usa una posición decimal o hexadecimal con prefijo 0x.");
+            wqh_alert(self, WQVerbatim(@"Posición inválida"), WQVerbatim(@"Usa una posición decimal o hexadecimal con prefijo 0x."));
             return;
         }
         NSString *hex = fields.count > 1 ? (fields[1].text ?: @"") : @"";
         // Cap input and output to 4 KiB per operation.
         if (hex.length > WQHexExactInputCharacterLimit(4096)) {
-            wqh_alert(self, @"Parche demasiado grande", @"Introduce un máximo de 4096 bytes por parche.");
+            wqh_alert(self, WQVerbatim(@"Parche demasiado grande"), WQVerbatim(@"Introduce un máximo de 4096 bytes por parche."));
             return;
         }
         NSData *bytes = WQParseHex(hex, NO);
         if (!bytes.length || bytes.length > 4096 || !WQPatchRangeValid(offset, bytes.length, self->_size)) {
-            wqh_alert(self, @"Parche inválido", @"Revisa los bytes HEX y confirma que el parche cabe en el archivo sin cambiar su tamaño.");
+            wqh_alert(self, WQVerbatim(@"Parche inválido"), WQVerbatim(@"Revisa los bytes HEX y confirma que el parche cabe en el archivo sin cambiar su tamaño."));
             return;
         }
         NSDictionary *expectedVersion = [self->_version copy];
@@ -466,7 +469,7 @@ static void wqh_alert(UIViewController *host, NSString *title, NSString *message
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!wqh_is_visible(self)) return;
                 if (!original || original.length != bytes.length || ![self->_version isEqual:expectedVersion]) {
-                    wqh_alert(self, @"No se pudo verificar", error ?: @"El archivo cambió o no se pudo leer. Ábrelo de nuevo.");
+                    wqh_alert(self, WQVerbatim(@"No se pudo verificar"), WQVerbatim(error ?: @"El archivo cambió o no se pudo leer. Ábrelo de nuevo."));
                     return;
                 }
                 const uint8_t *oldBytes = original.bytes;
@@ -477,11 +480,11 @@ static void wqh_alert(UIViewController *host, NSString *title, NSString *message
                 NSString *message = [NSString stringWithFormat:
                     @"Archivo: %@\nPosición: 0x%llX\nBytes: %lu\nDiferencias: %lu\n\nLos cambios se prepararán en el editor. Después usa Guardar para crear la copia de seguridad y escribir el archivo.",
                     self->_path.lastPathComponent, offset, (unsigned long)bytes.length, (unsigned long)changed];
-                UIAlertController *confirm = wq_alert_controller(@"Vista previa del parche", message, UIAlertControllerStyleAlert);
-                [confirm addAction:wq_alert_action(@"Cancelar", UIAlertActionStyleCancel, nil)];
-                [confirm addAction:wq_alert_action(@"Preparar parche", UIAlertActionStyleDefault, ^(UIAlertAction *__unused action2) {
+                UIAlertController *confirm = wq_alert_controller(WQVerbatim(@"Vista previa del parche"), WQVerbatim(message), UIAlertControllerStyleAlert);
+                [confirm addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
+                [confirm addAction:wq_alert_action(WQVerbatim(@"Preparar parche"), UIAlertActionStyleDefault, ^(UIAlertAction *__unused action2) {
                     if (self->_readOnly || self->_editState.saving || ![self->_version isEqual:expectedVersion]) {
-                        wqh_alert(self, @"Parche cancelado", @"El estado del editor cambió.");
+                        wqh_alert(self, WQVerbatim(@"Parche cancelado"), WQVerbatim(@"El estado del editor cambió."));
                         return;
                     }
                     for (NSUInteger i = 0; i < bytes.length; i++) {
