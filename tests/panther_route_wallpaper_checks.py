@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Panther route entry and menu-background release checks."""
+"""Panther Apps entry and menu-background release checks."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,12 +9,15 @@ header = (ROOT / "WQUI.h").read_text(encoding="utf-8")
 
 gate = main.split("@implementation WQPantherGateViewController", 1)[1].split("\n@end", 1)[0]
 folder = main.split("@implementation WQDirViewController", 1)[1].split("\n@end", 1)[0]
-assert 'UITextField *_routeField;' in gate
-assert 'Ruta de acceso' in gate
-assert '_routeField.hidden = !yes;' in gate
-assert 'if (textField == _routeField) [self goToPath];' in gate
-assert 'wq_go_to_path_open(self, typedPath,' in gate
-assert 'wq_present_go_to_path(self,' not in gate, "License screen must not present the old route selection sheet."
+assert 'UIButton *_appsButton;' in gate
+assert '_appsButton.hidden = !yes;' in gate
+assert 'if (firstAuthorization) [self openApps];' in gate
+assert 'pushViewController:[WQAppsViewController new]' in gate
+assert 'if (!_authorized || _checking || self.navigationController.topViewController != self) return;' in gate
+assert 'popToRootViewControllerAnimated:NO' in gate
+assert '_routeField' not in gate
+assert 'Mis rutas guardadas' not in gate
+assert 'wq_present_go_to_path(self,' not in gate
 assert 'UIImage *wallpaper = wq_panther_itachi_wallpaper();' in folder
 assert 'pathForResource:@"itachi" ofType:@"jpg" inDirectory:@"PantherBackgrounds"' in main
 assert 'CGImageCreateWithImageInRect(original, crop)' in main
@@ -40,4 +43,4 @@ assert (ROOT / "PantherBackgrounds/menu.jpg").is_file()
 assert (ROOT / "PantherBackgrounds/login.jpg").is_file()
 assert 'https://panther-servidor.onrender.com' in main
 assert 'requestPath:@"/v1/license/status"' in main
-print("Panther manual path and nested wallpaper checks passed.")
+print("Panther Apps entry and nested wallpaper checks passed.")
