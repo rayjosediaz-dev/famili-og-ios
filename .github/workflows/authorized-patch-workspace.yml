@@ -1,0 +1,21 @@
+name: Authorized Patch Workspace
+on:
+  push:
+    branches: [feature/authorized-patch-workspace]
+    paths:
+      - "AuthorizedPatchWorkspace/**"
+      - ".github/workflows/authorized-patch-workspace.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standalone:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile standalone iOS app
+        run: |
+          set -euo pipefail
+          cd AuthorizedPatchWorkspace
+          xcodebuild -project AuthorizedPatch.xcodeproj -target AuthorizedPatch -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
