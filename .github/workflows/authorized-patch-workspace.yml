@@ -19,3 +19,23 @@ jobs:
           set -euo pipefail
           cd AuthorizedPatchWorkspace
           xcodebuild -project AuthorizedPatch.xcodeproj -target AuthorizedPatch -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Compile iPhone app and package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd AuthorizedPatchWorkspace
+          build_dir="$RUNNER_TEMP/authorized-build"
+          package_dir="$RUNNER_TEMP/authorized-package"
+          xcodebuild -project AuthorizedPatch.xcodeproj -target AuthorizedPatch -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$build_dir" build
+          test -f "$build_dir/AuthorizedPatch.app/AuthorizedPatch"
+          mkdir -p "$package_dir/Payload"
+          ditto "$build_dir/AuthorizedPatch.app" "$package_dir/Payload/AuthorizedPatch.app"
+          cd "$package_dir"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/AuthorizedPatch.ipa" Payload
+          /usr/bin/unzip -t "$GITHUB_WORKSPACE/AuthorizedPatch.ipa"
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuthorizedPatch-unsigned-IPA
+          path: AuthorizedPatch.ipa
+          if-no-files-found: error
