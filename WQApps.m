@@ -511,6 +511,9 @@ static const NSUInteger kWQCompareShown = 300;
 
 @end
 
+// Shared Itachi wallpaper rendered by the existing route browser in main.m.
+extern UIImage *wq_panther_itachi_wallpaper(void);
+
 @interface WQAppsViewController () <UIDocumentPickerDelegate>
 @end
 
@@ -535,6 +538,8 @@ static const NSUInteger kWQCompareShown = 300;
     NSDictionary<NSString *, NSNumber *> *_indexRows;
     NSString *_restoreBundleID;
     WQAppItem *_importApp;
+    // The two Free Fire launch tiles are independent of the background scan.
+    BOOL _openingPantherFolder;
 }
 
 - (instancetype)initRestoringBundleID:(NSString *)bundleID
@@ -1668,41 +1673,33 @@ static BOOL wq_dir_size_cancellable(NSString *dir, NSString *taskID, WQScanCance
 {
     [super viewDidLoad];
     _fraction = -1;
-    self.title = WQLocalizedNullable(@"Apps");
-    if (wq_prism_enabled()) {
-        wq_prism_install_background(self);
-        self.tableView.backgroundColor = [UIColor clearColor];
+    self.title = @"";
+    self.navigationItem.searchController = nil;
+    self.navigationItem.rightBarButtonItems = nil;
+    self.navigationItem.prompt = nil;
+    self.tableView.tableHeaderView = nil;
+    self.tableView.tableFooterView = [UIView new];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.backgroundColor = UIColor.blackColor;
+    self.tableView.sectionHeaderTopPadding = 0;
+    self.refreshControl = nil;
+
+    // Use the same cropped Itachi image as the route/file browser.
+    UIImage *wallpaper = wq_panther_itachi_wallpaper();
+    if (wallpaper) {
+        UIImageView *background = [[UIImageView alloc] initWithImage:wallpaper];
+        background.contentMode = UIViewContentModeScaleAspectFill;
+        background.backgroundColor = UIColor.blackColor;
+        background.clipsToBounds = YES;
+        background.tag = 0x50414E54;
+        wq_set_table_wallpaper(self.tableView, background);
     }
-    UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
-    search.searchResultsUpdater = self;
-    search.obscuresBackgroundDuringPresentation = NO;
-    search.searchBar.placeholder = WQLocalizedNullable(@"Search apps");
-    self.navigationItem.rightBarButtonItem = [self sortButton];
-    self.navigationItem.searchController = search;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
-    self.definesPresentationContext = YES;
-    self.tableView.tableHeaderView = wq_device_header(self.view.bounds.size.width);
-    self.tableView.sectionHeaderTopPadding = 0;   // the device header already leaves space
-    self.refreshControl = [UIRefreshControl new];
-    [self.refreshControl addTarget:self action:@selector(userRefresh) forControlEvents:UIControlEventValueChanged];
-    _scanTask = [WQScanTask taskNamed:@"apps"];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(scanTaskChanged:) name:WQScanTaskChangedNotification object:_scanTask];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(storeIconsChanged:) name:WQStoreIconsChangedNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(excludedAppsChanged) name:WQExcludedAppsChangedNotification object:nil];
-    // A resized iPad window moves the tab bar between top and bottom, and
-    // with it the place for the "Last scanned" line.
-    if (@available(iOS 17.0, *)) {
-        [self registerForTraitChanges:@[UITraitHorizontalSizeClass.class]
-                          withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *__unused previous) {
-            [environment scanTaskChanged:nil];
-        }];
-    }
-    [self scanTaskChanged:nil];
-    if (!_scanTask.running && !_scanTask.userPaused && (!_scanTask.result || _scanTask.interrupted)) {
-        _resumeScan = _scanTask.interrupted;
-        [self scan];
-    }
+
+    // Show both options immediately. Discovery of their real containers runs
+    // only after selection, without blocking the initial screen.
+    [self.tableView reloadData];
 }
+
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previous
 {
@@ -1726,15 +1723,7 @@ static BOOL wq_dir_size_cancellable(NSString *dir, NSString *taskID, WQScanCance
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    [self scanTaskChanged:nil];
-    // A kept or restored list older than 10 minutes rescans on its own (the
-    // old list stays visible meanwhile); pull to refresh rescans any time.
-    NSDate *finished = _scanTask.finishedAt;
-    if (!_scanning && !_busy && !_scanTask.running && !_scanTask.userPaused && finished && -finished.timeIntervalSinceNow > 600.0) {
-        [self scan];
-        return;
-    }
-    if (!_scanning && _apps) [self refreshBackups];
+    // No scan, search, loading row or extra navigation controls on this screen.
 }
 
 
@@ -2182,170 +2171,65 @@ static void WQAppScanWatch(WQScanCancellation *cancellation, NSUInteger lastSeri
     [self.tableView reloadData];
 }
 
+// Fixed Panther launcher: only the two game choices are shown.
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return (_busy && !_apps.count) ? 1 : (NSInteger)self.visibleApps.count;
+    return section == 0 ? 2 : 0;
 }
 
-// Always our own header view: iOS 27 draws the plain-style title header as an
-// empty band (no text), which left a blank gap above the list.
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section
-{
-    WQProgressHeaderView *header = [tableView dequeueReusableHeaderFooterViewWithIdentifier:@"progress"]
-        ?: [[WQProgressHeaderView alloc] initWithReuseIdentifier:@"progress"];
-    [header setText:[self headerText] fraction:_status ? _fraction : -1];
-    return header;
-}
-
-- (NSString *)headerText
-{
-    NSString *text = [self countsText];
-    return _listNote.length ? [NSString stringWithFormat:@"%@\n%@", text, _listNote] : text;
-}
-
-- (NSString *)countsText
-{
-    if (_status) return _status;
-    unsigned long long total = 0;
-    for (WQAppItem *a in _apps) total += a.bytes;
-    if (_query.length || [NSUserDefaults.standardUserDefaults integerForKey:kWQAppsFilterPref] > 0 || self.visibleApps.count < _apps.count)
-        return WQLocalizedFormat(@"%lu of %lu apps", (unsigned long)self.visibleApps.count, (unsigned long)_apps.count);
-    return WQLocalizedFormat(@"%lu apps · %@ of app data", (unsigned long)_apps.count, wq_size_text(total));
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
-{
-    return WQLocalized(@"Tap an app to back up, restore or clear its Documents and Library. Close the app first (swipe it away in the app switcher); operations are not snapshot-consistent while it runs. Backups are stored in WQFiles/AppBackups and are visible in the Files app. tmp is cleared when requested but is not backed up or restored.");
-}
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section { return 0.01; }
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section { return 0.01; }
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath { return 78; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"app"]
-        ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"app"];
-    UIListContentConfiguration *c = cell.defaultContentConfiguration;
-    if (_busy && !_apps.count) {
-        c.text = WQLocalizedNullable(@"Scanning…");
-        cell.contentConfiguration = c;
-        cell.accessoryType = UITableViewCellAccessoryNone;
-        return cell;
-    }
-    WQAppItem *app = self.visibleApps[(NSUInteger)indexPath.row];
-    c.text = app.name;
-    NSString *identifier = app.bundleID.length ? app.bundleID : app.container.lastPathComponent;
-    BOOL hasBackup = app.backups.count > 0;
-    if (!app.hasAccess) {
-        c.secondaryText = WQLocalizedFormat(@"Access unavailable · %@", identifier);
-    } else if (!app.bundleID.length) {
-        c.secondaryText = WQLocalizedFormat(@"%@ · %@ · no identifier", wq_size_text(app.bytes), identifier);
-    } else if (!app.hasIdentity) {
-        c.secondaryText = WQLocalizedFormat(@"%@ · %@ · container identity unavailable", wq_size_text(app.bytes), app.bundleID);
-    } else if (!app.sizeKnown) {
-        c.secondaryText = WQLocalizedFormat(@"size unavailable · %@%@", app.bundleID, hasBackup ? WQLocalized(@" · backed up") : @"");
-    } else {
-        c.secondaryText = WQLocalizedFormat(@"%@ · %@%@", wq_size_text(app.bytes), app.bundleID, hasBackup ? WQLocalized(@" · backed up") : @"");
-    }
-    if (app.installState == WQInstallOffloaded) c.secondaryText = [c.secondaryText stringByAppendingString:WQLocalized(@" · offloaded")];
-    c.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-    c.image = wq_app_icon(app.bundleID) ?: [UIImage systemImageNamed:@"app.dashed"];
-    c.imageProperties.maximumSize = CGSizeMake(36, 36);
-    cell.contentConfiguration = c;
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"panther-game"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"panther-game"];
+    NSString *bundleID = indexPath.row == 0 ? @"com.dts.freefireth" : @"com.dts.freefiremax";
+    UIListContentConfiguration *content = cell.defaultContentConfiguration;
+    content.text = indexPath.row == 0 ? @"FF NORMAL" : @"FF MAX";
+    content.textProperties.color = UIColor.whiteColor;
+    content.textProperties.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+    content.image = wq_app_icon(bundleID) ?: [UIImage systemImageNamed:@"folder.fill"];
+    content.imageProperties.maximumSize = CGSizeMake(42, 42);
+    cell.contentConfiguration = content;
+    cell.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.48];
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.tintColor = UIColor.whiteColor;
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (_busy || !self.visibleApps.count) return;
-    // With the search keyboard up, the app's menu (a popover on the row) was
-    // laid out around the keyboard and broke when it went away. Put the
-    // keyboard away first and open the menu once it's gone.
-    UISearchBar *searchBar = self.navigationItem.searchController.searchBar;
-    if (searchBar.isFirstResponder) {
-        WQAppItem *tapped = self.visibleApps[(NSUInteger)indexPath.row];
-        [searchBar resignFirstResponder];
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    if (indexPath.row > 1 || _openingPantherFolder) return;
+    _openingPantherFolder = YES;
+    NSString *bundleID = indexPath.row == 0 ? @"com.dts.freefireth" : @"com.dts.freefiremax";
+    NSString *displayName = indexPath.row == 0 ? @"FF NORMAL" : @"FF MAX";
+
+    // Resolve the real container (which differs on every installation) off
+    // the main thread. Do not invent filesystem paths or bypass access checks.
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(wq_io(), ^{
+        dev_t device = 0;
+        ino_t inode = 0;
+        NSString *error = nil;
+        NSString *path = wq_shortcut_app_container(bundleID, NO, &device, &inode, &error);
+        NSString *failure = [error copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) strongSelf = weakSelf;
             if (!strongSelf) return;
-            // An active search counts as presented; anything else means
-            // something opened meanwhile.
-            UIViewController *presented = strongSelf.presentedViewController;
-            if (presented && presented != strongSelf.navigationItem.searchController) return;
-            NSUInteger row = [strongSelf.visibleApps indexOfObjectIdenticalTo:tapped];
-            if (row == NSNotFound) return;
-            NSIndexPath *again = [NSIndexPath indexPathForRow:(NSInteger)row inSection:indexPath.section];
-            [strongSelf.tableView scrollToRowAtIndexPath:again atScrollPosition:UITableViewScrollPositionNone animated:NO];
-            [strongSelf tableView:strongSelf.tableView didSelectRowAtIndexPath:again];
+            strongSelf->_openingPantherFolder = NO;
+            if (!path.length) {
+                wq_alert(strongSelf, WQVerbatim(@"Carpeta no disponible"), WQVerbatim(failure ?: @"No se encontró una carpeta accesible para este juego."));
+                return;
+            }
+            [strongSelf.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:path title:displayName] animated:YES];
         });
-        return;
-    }
-    WQAppItem *app = self.visibleApps[(NSUInteger)indexPath.row];
-    if (!app.hasAccess || !app.bundleID.length || !app.hasIdentity) {
-        NSString *why = app.hasAccess && app.bundleID.length && !app.hasIdentity
-            ? WQLocalized(@"The container identity is unavailable or changed. Backup, restore and clear are disabled for this entry.")
-            : app.hasAccess
-            ? WQLocalized(@"The container identifier is unavailable. Backup, restore and clear are disabled for this entry.")
-            : WQLocalized(@"Sandbox access is unavailable. Check the App Group and see Log; only the container path can be copied.");
-        UIAlertController *sheet = wq_alert_controller(WQVerbatim(app.name), WQVerbatim([NSString stringWithFormat:@"%@\n\n%@", app.container, why]), UIAlertControllerStyleActionSheet);
-        if (app.hasAccess) {
-            [sheet addAction:wq_alert_action(@"Open Data Folder", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-                [self.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:app.container title:app.name] animated:YES];
-            })];
-        }
-        [sheet addAction:wq_alert_action(@"Copy Container Path", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-            UIPasteboard.generalPasteboard.string = app.container;
-        })];
-        [sheet addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
-        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        sheet.popoverPresentationController.sourceView = cell ?: self.view;
-        sheet.popoverPresentationController.sourceRect = (cell ?: self.view).bounds;
-        [self presentViewController:sheet animated:YES completion:nil];
-        return;
-    }
-    UIAlertController *sheet = wq_alert_controller(WQVerbatim(app.name), WQVerbatim([NSString stringWithFormat:@"%@\n%@", app.bundleID,
-                 app.sizeKnown ? WQLocalizedFormat(@"%@ of data", wq_size_text(app.bytes)) : WQLocalized(@"size unavailable")]), UIAlertControllerStyleActionSheet);
-    [sheet addAction:wq_alert_action(@"Back Up Data", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-        [self backUp:app then:nil];
-    })];
-    [sheet addAction:wq_alert_action(@"Import as Backup…", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-        [self pickImportFor:app from:[tableView cellForRowAtIndexPath:indexPath]];
-    })];
-    NSUInteger groupCount = wq_group_ids_for_app(app.bundleID).count;
-    if (groupCount) {
-        [sheet addAction:wq_alert_action(WQVerbatim(WQLocalizedFormat(@"App Groups… (%lu)", (unsigned long)groupCount)), UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-            [self showGroupsFor:app from:[tableView cellForRowAtIndexPath:indexPath] ?: self.view];
-        })];
-    }
-    NSArray *backups = app.backups;
-    NSString *latest = backups.firstObject[@"path"];
-    if (latest) {
-        NSString *title = backups.count == 1 ? WQLocalizedFormat(@"Restore Backup (%@)", wq_backup_label(backups.firstObject))
-                                             : WQLocalizedFormat(@"Restore a Backup… (%lu)", (unsigned long)backups.count);
-        [sheet addAction:wq_alert_action(title, UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-            [self pickBackupToRestore:app from:[tableView cellForRowAtIndexPath:indexPath]];
-        })];
-        [sheet addAction:wq_alert_action([self shareBackupTitle:app], UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-            [self pickBackupToShare:app from:[tableView cellForRowAtIndexPath:indexPath]];
-        })];
-    }
-    if (wq_deleting_allowed()) {
-        [sheet addAction:wq_alert_action(@"Clear Data…", UIAlertActionStyleDestructive, ^(UIAlertAction *__unused a) {
-            [self confirmClear:app];
-        })];
-    }
-    [sheet addAction:wq_alert_action(@"Open Data Folder", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-        [self.navigationController pushViewController:[[WQDirViewController alloc] initWithPath:app.container title:app.name] animated:YES];
-    })];
-    [sheet addAction:wq_alert_action(@"Copy Bundle ID", UIAlertActionStyleDefault, ^(UIAlertAction *__unused a) {
-        UIPasteboard.generalPasteboard.string = app.bundleID;
-    })];
-    [sheet addAction:wq_alert_action(@"Cancel", UIAlertActionStyleCancel, nil)];
-    UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-    sheet.popoverPresentationController.sourceView = cell ?: self.view;
-    sheet.popoverPresentationController.sourceRect = (cell ?: self.view).bounds;
-    [self presentViewController:sheet animated:YES completion:nil];
+    });
 }
+
 
 - (void)finish:(NSString *)title message:(NSString *)message
 {

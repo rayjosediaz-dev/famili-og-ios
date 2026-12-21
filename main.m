@@ -2069,7 +2069,7 @@ static void wq_open_custom_inspector(UIViewController *host, NSString *path, UIV
  * bundle; crop it in pixels (without enlarging the 240x344 preview) and draw
  * subtle Sharingan light around the two existing red eyes.
  */
-static UIImage *wq_panther_itachi_wallpaper(void)
+UIImage *wq_panther_itachi_wallpaper(void)
 {
     static UIImage *wallpaper;
     static dispatch_once_t once;
