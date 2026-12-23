@@ -9352,6 +9352,9 @@ static BOOL wq_ios_supported(void)
 @end
 
 
+@interface WQPantherFilesViewController : UIViewController
+@end
+
 #pragma mark - Panther key-only access
 
 // This product build deliberately has one entry point: an authenticated
@@ -9400,6 +9403,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     UITextField *_keyField;
     UIButton *_activateButton;
     UIButton *_appsButton;
+    UIButton *_filesButton;
     UIButton *_logoutButton;
     UILabel *_message;
     UILabel *_licenseInfo;
@@ -9499,6 +9503,14 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     [_appsButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
     _appsButton.hidden = YES;
 
+    _filesButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_filesButton setTitle:@"Encender / Apagar archivos" forState:UIControlStateNormal];
+    [_filesButton setImage:[UIImage systemImageNamed:@"power"] forState:UIControlStateNormal];
+    _filesButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    [_filesButton addTarget:self action:@selector(openFiles) forControlEvents:UIControlEventTouchUpInside];
+    [_filesButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    _filesButton.hidden = YES;
+
     _logoutButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_logoutButton setTitle:@"Cambiar licencia" forState:UIControlStateNormal];
     [_logoutButton addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
@@ -9562,7 +9574,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _licenseStatusRow = statusColumn;
     _licenseStatusRow.hidden = YES;
 
-    for (UIButton *button in @[_activateButton, _appsButton]) {
+    for (UIButton *button in @[_activateButton, _appsButton, _filesButton]) {
         button.backgroundColor = [UIColor colorWithRed:0.67 green:0.035 blue:0.08 alpha:0.96];
         button.tintColor = UIColor.whiteColor;
         [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
@@ -9570,7 +9582,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     }
     [_logoutButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[icon, heading, explain, _keyField,
-                                                                           _activateButton, _licenseStatusRow, _appsButton, _logoutButton, _message]];
+                                                                           _activateButton, _licenseStatusRow, _appsButton, _filesButton, _logoutButton, _message]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.alignment = UIStackViewAlignmentFill;
     stack.spacing = 9;
@@ -9665,6 +9677,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _keyField.hidden = yes;
     _activateButton.hidden = yes;
     _appsButton.hidden = !yes;
+    _filesButton.hidden = !yes;
     _logoutButton.hidden = !yes;
     _licenseStatusRow.hidden = !yes;
     _licenseInfo.hidden = !yes; // Previously always hidden, even with an active key.
@@ -9834,6 +9847,13 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     wq_panther_store(@"license_key", nil);
     _keyField.text = @"";
     [self setAuthorized:NO message:@"Introduce otra key para continuar." info:nil];
+}
+
+- (void)openFiles
+{
+    if (!_authorized || _checking || self.navigationController.topViewController != self) return;
+    if (_licenseHasExpiry && !_licensePermanent && [_licenseExpiry timeIntervalSinceNow] <= 0) return;
+    [self.navigationController pushViewController:[WQPantherFilesViewController new] animated:YES];
 }
 
 - (void)openApps
