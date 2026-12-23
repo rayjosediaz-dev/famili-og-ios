@@ -8,19 +8,24 @@
 
 @implementation WQPantherFilesViewController {
     UILabel *_status;
-    UILabel *_routeLabel;
+    UITextField *_routeField;
+    UITextField *_nameField;
+    UISegmentedControl *_tabs;
+    UIStackView *_formStack;
+    UIStackView *_listStack;
+    NSMutableArray<NSMutableDictionary *> *_patches;
+    BOOL _migrationBlocked;
     UIButton *_onButton;
     UIButton *_offButton;
     UIButton *_onMenu;
     UIButton *_offMenu;
     UIButton *_createButton;
-    UIButton *_restoreButton;
-    UISwitch *_switch;
     NSInteger _importSlot;
     NSMutableDictionary *_profile;
 }
 
 static NSString *const kProfile = @"PantherLocalPatch.v2";
+static NSString *const kPatchList = @"PantherLocalPatch.list.v3";
 static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 
 - (NSString *)storage {
@@ -31,9 +36,6 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 }
 - (NSString *)source:(BOOL)on {
     return [[self storage] stringByAppendingPathComponent:on ? @"on.dat" : @"off.dat"];
-}
-- (NSString *)backup {
-    return [[self storage] stringByAppendingPathComponent:@"original.dat"];
 }
 - (NSString *)nameKey:(BOOL)on {
     return on ? @"onName" : @"offName";
@@ -135,68 +137,178 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     else { _offButton = file; _offMenu = menu; }
     return [self card:on ? @"ARCHIVO DE ENCENDIDO" : @"ARCHIVO DE APAGADO" body:row];
 }
+
+- (void)savePatches {
+    [NSUserDefaults.standardUserDefaults setObject:[_patches copy] forKey:kPatchList];
+}
+- (NSString *)patchDirectory:(NSDictionary *)patch {
+    NSString *identifier = patch[@"id"];
+    if (![identifier isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:identifier]) return nil;
+    return [[self.storage stringByAppendingPathComponent:@"Profiles"] stringByAppendingPathComponent:identifier];
+}
+- (NSString *)patchFile:(NSDictionary *)patch name:(NSString *)name {
+    return [[self patchDirectory:patch] stringByAppendingPathComponent:name];
+}
+- (BOOL)copyDraftToPatch:(NSDictionary *)patch includeBackup:(BOOL)includeBackup {
+    if (![self ensureStorage] || ![self ensureDirectory:[self.storage stringByAppendingPathComponent:@"Profiles"]]) return NO;
+    NSString *directory = [self patchDirectory:patch];
+    if (!directory || ![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:nil]) return NO;
+    BOOL ok = YES;
+    for (NSString *name in includeBackup ? @[@"on.dat", @"off.dat", @"original.dat"] : @[@"on.dat", @"off.dat"]) {
+        NSData *bytes = [self readRegular:[self.storage stringByAppendingPathComponent:name]];
+        if (!bytes || ![bytes writeToFile:[directory stringByAppendingPathComponent:name] options:NSDataWritingAtomic error:nil]) {
+            ok = NO;
+            break;
+        }
+    }
+    if (!ok) [NSFileManager.defaultManager removeItemAtPath:directory error:nil];
+    return ok;
+}
+- (void)migrateLegacy {
+    NSString *route = _profile[@"route"];
+    if (![route isKindOfClass:NSString.class]) return;
+    for (NSDictionary *patch in _patches) {
+        if ([patch[@"route"] isEqualToString:route] && [patch[@"legacy"] boolValue]) {
+            [_profile removeObjectsForKeys:@[@"route", @"active", @"originalExists"]];
+            [self save];
+            return;
+        }
+    }
+    NSMutableDictionary *patch = [@{@"id": NSUUID.UUID.UUIDString,
+        @"name": route.lastPathComponent ?: @"Patch anterior", @"route": route,
+        @"onName": _profile[@"onName"] ?: @"on.dat", @"offName": _profile[@"offName"] ?: @"off.dat",
+        @"applied": @YES, @"active": @([_profile[@"active"] boolValue]),
+        @"originalExists": @([_profile[@"originalExists"] boolValue]), @"legacy": @YES} mutableCopy];
+    if (![self copyDraftToPatch:patch includeBackup:[patch[@"originalExists"] boolValue]]) {
+        _migrationBlocked = YES;
+        return;
+    }
+    [_patches addObject:patch];
+    [self savePatches];
+    [_profile removeObjectsForKeys:@[@"route", @"active", @"originalExists"]];
+    [self save];
+}
+- (NSString *)normalizedRoute:(NSString *)input {
+    NSString *route = [input stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *absolutePrefix = [self.root stringByAppendingString:@"/"];
+    if ([route hasPrefix:absolutePrefix]) route = [route substringFromIndex:absolutePrefix.length];
+    else if ([route hasPrefix:@"Documents/Parches/"]) route = [route substringFromIndex:@"Documents/Parches/".length];
+    else if ([route hasPrefix:@"Parches/"]) route = [route substringFromIndex:@"Parches/".length];
+    else if ([route hasPrefix:@"/"] || [route hasPrefix:@"Documents/"]) return nil;
+    if (!route.length || route.length > 1000) return nil;
+    NSArray<NSString *> *parts = [route componentsSeparatedByString:@"/"];
+    if (parts.count > 12) return nil;
+    for (NSString *part in parts) if (![self validComponent:part]) return nil;
+    return route;
+}
+- (UITextField *)field:(NSString *)placeholder {
+    UITextField *field = [UITextField new];
+    field.placeholder = placeholder;
+    field.textColor = UIColor.whiteColor;
+    field.backgroundColor = [UIColor colorWithWhite:0.16 alpha:1];
+    field.borderStyle = UITextBorderStyleRoundedRect;
+    field.autocorrectionType = UITextAutocorrectionTypeNo;
+    field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    [field.heightAnchor constraintEqualToConstant:48].active = YES;
+    return field;
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Control de archivos";
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:kProfile];
-    _profile = [saved mutableCopy] ?: [NSMutableDictionary new];
+    _profile = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kProfile] mutableCopy] ?: [NSMutableDictionary new];
+    _patches = [NSMutableArray new];
+    for (id record in [NSUserDefaults.standardUserDefaults arrayForKey:kPatchList]) {
+        if ([record isKindOfClass:NSDictionary.class]) [_patches addObject:[record mutableCopy]];
+    }
+    [self migrateLegacy];
+
     UIColor *red = [UIColor colorWithRed:0.72 green:0.04 blue:0.1 alpha:1];
-    UILabel *heading = [self label:@"ARCHIVOS DE ACTIVACIÓN" size:20 color:UIColor.whiteColor];
-    heading.textAlignment = NSTextAlignmentCenter;
+    _tabs = [[UISegmentedControl alloc] initWithItems:@[@"Crear patch", @"Mis patches"]];
+    _tabs.selectedSegmentIndex = 0;
+    [_tabs addTarget:self action:@selector(tabChanged) forControlEvents:UIControlEventValueChanged];
     UIView *on = [self fileCard:YES];
     UIView *off = [self fileCard:NO];
-    _routeLabel = [self label:@"" size:14 color:UIColor.whiteColor];
-    UIView *route = [self card:@"RUTA DEL PATCH" body:_routeLabel];
+    _nameField = [self field:@"Nombre del patch"];
+    _routeField = [self field:@"Carpeta/archivo.dat"];
+    _nameField.text = _profile[@"draftName"] ?: @"";
+    _routeField.text = _profile[@"draftRoute"] ?: @"";
+    [_nameField addTarget:self action:@selector(draftChanged) forControlEvents:UIControlEventEditingChanged];
+    [_routeField addTarget:self action:@selector(draftChanged) forControlEvents:UIControlEventEditingChanged];
+    UIButton *paste = [self button:@"Pegar" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"clipboard"];
+    [paste addTarget:self action:@selector(pasteRoute) forControlEvents:UIControlEventTouchUpInside];
+    [paste setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [paste setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *routeRow = [[UIStackView alloc] initWithArrangedSubviews:@[_routeField, paste]];
+    routeRow.axis = UILayoutConstraintAxisHorizontal;
+    routeRow.spacing = 8;
+    UILabel *prefix = [self label:@"Documents/Parches/" size:13 color:UIColor.lightGrayColor];
+    UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[prefix, routeRow]];
+    routeBody.axis = UILayoutConstraintAxisVertical;
+    routeBody.spacing = 7;
     _createButton = [self button:@"Crear patch" color:red icon:@"plus"];
     [_createButton addTarget:self action:@selector(createPatch) forControlEvents:UIControlEventTouchUpInside];
-    _restoreButton = [self button:@"Restaurar original y quitar patch" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"arrow.uturn.backward"];
-    [_restoreButton addTarget:self action:@selector(confirmRestore) forControlEvents:UIControlEventTouchUpInside];
-    _switch = [UISwitch new];
-    _switch.onTintColor = UIColor.systemGreenColor;
-    [_switch addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
-    UILabel *switchLabel = [self label:@"Encender / Apagar" size:17 color:UIColor.whiteColor];
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[switchLabel, _switch]];
-    row.axis = UILayoutConstraintAxisHorizontal;
-    row.alignment = UIStackViewAlignmentCenter;
-    row.distribution = UIStackViewDistributionEqualSpacing;
+    _formStack = [[UIStackView alloc] initWithArrangedSubviews:@[on, off, [self card:@"NOMBRE" body:_nameField], [self card:@"RUTA DEL PATCH" body:routeBody], _createButton]];
+    _formStack.axis = UILayoutConstraintAxisVertical;
+    _formStack.spacing = 12;
+    _listStack = [[UIStackView alloc] init];
+    _listStack.axis = UILayoutConstraintAxisVertical;
+    _listStack.spacing = 12;
     _status = [self label:@"" size:14 color:UIColor.lightGrayColor];
     _status.textAlignment = NSTextAlignmentCenter;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[heading, on, off, route, _createButton, [self card:@"ESTADO" body:row], _status, _restoreButton]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_tabs, _formStack, _listStack, _status]];
     stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 15;
+    stack.spacing = 14;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     UIScrollView *scroll = [UIScrollView new];
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:scroll];
     [scroll addSubview:stack];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
         [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:24],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],
         [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
-        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
-        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
     ]];
-    [self refresh:nil];
+    [self refresh:_migrationBlocked ? @"No se pudo trasladar el patch anterior. Sus archivos se conservaron." : nil];
+    [self tabChanged];
+}
+- (void)draftChanged {
+    _profile[@"draftName"] = _nameField.text ?: @"";
+    _profile[@"draftRoute"] = _routeField.text ?: @"";
+    [self save];
+    _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
+}
+- (void)pasteRoute {
+    NSString *value = UIPasteboard.generalPasteboard.string;
+    if (value.length) _routeField.text = value;
+    [self draftChanged];
+}
+- (void)tabChanged {
+    [self.view endEditing:YES];
+    BOOL listing = _tabs.selectedSegmentIndex == 1;
+    _formStack.hidden = listing;
+    _listStack.hidden = !listing;
+    [self rebuildList];
 }
 - (void)refresh:(NSString *)message {
-    BOOL configured = [_profile[@"route"] isKindOfClass:NSString.class];
-    BOOL active = [_profile[@"active"] boolValue];
     for (NSNumber *slot in @[@YES, @NO]) {
         BOOL on = slot.boolValue;
         BOOL ready = [self ready:on];
         UIButton *file = on ? _onButton : _offButton;
         UIButton *menu = on ? _onMenu : _offMenu;
-        NSString *name = ready ? _profile[[self nameKey:on]] : @"Importar archivo";
-        [self setTitle:name onButton:file image:ready ? @"doc.fill" : @"plus"];
-        file.enabled = !configured;
-        menu.enabled = !configured;
+        [self setTitle:ready ? _profile[[self nameKey:on]] : @"Importar archivo" onButton:file image:ready ? @"doc.fill" : @"plus"];
+        file.enabled = !_migrationBlocked;
+        menu.enabled = !_migrationBlocked;
         __weak typeof(self) weakSelf = self;
         UIAction *replace = [UIAction actionWithTitle:ready ? @"Reemplazar" : @"Importar" image:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] identifier:nil handler:^(__unused UIAction *action) {
             [weakSelf importSlot:on ? 1 : 2];
@@ -208,18 +320,15 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         menu.menu = [UIMenu menuWithTitle:@"" children:@[replace, remove]];
         menu.showsMenuAsPrimaryAction = YES;
     }
-    _routeLabel.text = configured ? [NSString stringWithFormat:@"Documents/Parches/%@", _profile[@"route"]] : @"Sin ruta seleccionada";
-    _createButton.enabled = !configured && [self ready:YES] && [self ready:NO];
-    _restoreButton.hidden = !configured;
-    _switch.enabled = configured && [self ready:YES] && [self ready:NO];
-    [_switch setOn:active animated:NO];
-    _status.textColor = active ? UIColor.systemGreenColor : UIColor.lightGrayColor;
-    _status.text = message ?: (configured ? (active ? @"● ENCENDIDO" : @"● APAGADO") : @"Importa los dos archivos para crear un patch.");
+    _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
+    _status.text = message ?: @"";
+    _status.hidden = _status.text.length == 0;
+    [self rebuildList];
 }
 - (void)importOn { [self importSlot:1]; }
 - (void)importOff { [self importSlot:2]; }
 - (void)importSlot:(NSInteger)slot {
-    if (_profile[@"route"]) return;
+    if (_migrationBlocked) return;
     _importSlot = slot;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
     picker.delegate = self;
@@ -228,7 +337,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 }
 - (void)documentPicker:(__unused UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
-    if (!url || _profile[@"route"]) return;
+    if (!url || _migrationBlocked) return;
     if (![self ensureStorage]) { [self refresh:@"No se pudo abrir el almacenamiento local."]; return; }
     BOOL on = _importSlot == 1;
     BOOL accessed = [url startAccessingSecurityScopedResource];
@@ -240,10 +349,10 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     }
     _profile[[self nameKey:on]] = url.lastPathComponent;
     [self save];
-    [self refresh:@"Archivo importado correctamente."];
+    [self refresh:@"Archivo importado."];
 }
 - (void)removeSource:(BOOL)on {
-    if (_profile[@"route"]) return;
+    if (_migrationBlocked) return;
     if ([self ready:on] && ![NSFileManager.defaultManager removeItemAtPath:[self source:on] error:nil]) {
         [self refresh:@"No se pudo eliminar el archivo."]; return;
     }
@@ -252,91 +361,145 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [self refresh:nil];
 }
 - (void)createPatch {
-    if (_profile[@"route"] || ![self ready:YES] || ![self ready:NO]) return;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Crear patch" message:@"Escribe la carpeta y el nombre del archivo dentro de Documents/Parches. Si ya existe, se guardará una copia antes de reemplazarlo." preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"MisArchivos/configuracion.json";
-        field.text = [@"MisArchivos/" stringByAppendingString:self->_profile[@"offName"] ?: @"configuracion.json"];
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf = self;
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Guardar patch" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
-        NSString *route = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        [weakSelf preparePatch:route];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)preparePatch:(NSString *)route {
-    if (_profile[@"route"]) return;
-    if (![self ensureStorage]) { [self refresh:@"No se pudo abrir el almacenamiento local."]; return; }
-    NSString *target = [self targetForRoute:route createFolders:YES];
-    NSData *off = [self readRegular:[self source:NO]];
-    if (!target || !off || ![self ready:YES]) { [self refresh:@"Ruta o archivos no válidos."]; return; }
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSError *attributeError = nil;
-    NSDictionary *attrs = [fm attributesOfItemAtPath:target error:&attributeError];
-    if (!attrs && !([attributeError.domain isEqualToString:NSCocoaErrorDomain] &&
-        (attributeError.code == NSFileNoSuchFileError || attributeError.code == NSFileReadNoSuchFileError))) {
-        [self refresh:@"No se pudo verificar el destino."]; return;
-    }
-    BOOL originalExists = attrs != nil;
-    if (originalExists) {
-        NSData *original = [self readRegular:target];
-        if (!original || ![original writeToFile:self.backup options:NSDataWritingAtomic error:nil]) {
-            [self refresh:@"No se pudo respaldar el archivo original."]; return;
+    [self.view endEditing:YES];
+    if (_migrationBlocked || ![self ready:YES] || ![self ready:NO]) return;
+    NSString *route = [self normalizedRoute:_routeField.text];
+    if (!route) { [self refresh:@"Escribe una ruta de archivo válida dentro de Documents/Parches."]; return; }
+    for (NSDictionary *existing in _patches) {
+        if ([existing[@"route"] caseInsensitiveCompare:route] == NSOrderedSame) {
+            [self refresh:@"Ya existe un patch para ese destino."]; return;
         }
     }
-    if (![off writeToFile:target options:NSDataWritingAtomic error:nil]) {
-        [self refresh:@"No se pudo escribir el patch."]; return;
+    NSString *name = [_nameField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!name.length) name = route.lastPathComponent;
+    if (name.length > 120) { [self refresh:@"El nombre es demasiado largo."]; return; }
+    NSMutableDictionary *patch = [@{@"id": NSUUID.UUID.UUIDString, @"name": name, @"route": route,
+        @"onName": _profile[@"onName"], @"offName": _profile[@"offName"],
+        @"applied": @NO, @"active": @NO, @"originalExists": @NO} mutableCopy];
+    if (![self copyDraftToPatch:patch includeBackup:NO]) {
+        [self refresh:@"No se pudo guardar el patch."]; return;
     }
-    _profile[@"route"] = route;
-    _profile[@"originalExists"] = @(originalExists);
-    _profile[@"active"] = @NO;
-    [self save];
-    [self refresh:@"Patch guardado. Puedes encenderlo o apagarlo."];
+    [_patches addObject:patch];
+    [self savePatches];
+    _nameField.text = @"";
+    _routeField.text = @"";
+    [self draftChanged];
+    _tabs.selectedSegmentIndex = 1;
+    [self tabChanged];
+    [self refresh:@"Patch creado y guardado."];
 }
-- (BOOL)matchesCurrent:(NSString *)target {
-    NSData *current = [self readRegular:target];
-    NSData *expected = [self readRegular:[self source:[_profile[@"active"] boolValue]]];
-    return current && expected && [current isEqualToData:expected];
+- (BOOL)matchesCurrent:(NSString *)target patch:(NSDictionary *)patch {
+    NSData *actual = [self readRegular:target];
+    NSData *expected = [self readRegular:[self patchFile:patch name:[patch[@"active"] boolValue] ? @"on.dat" : @"off.dat"]];
+    return actual && expected && [actual isEqualToData:expected];
 }
-- (void)toggleChanged:(UISwitch *)sender {
-    BOOL desired = sender.on;
-    NSString *target = [self targetForRoute:_profile[@"route"] createFolders:NO];
-    NSData *data = [self readRegular:[self source:desired]];
-    if (!target || !data || ![self matchesCurrent:target]) {
-        [self refresh:@"El destino cambió o no está disponible. No se reemplazó."]; return;
+- (void)applyPatch:(NSMutableDictionary *)patch {
+    if (![_patches containsObject:patch]) return;
+    BOOL already = [patch[@"applied"] boolValue];
+    BOOL desired = ![patch[@"active"] boolValue];
+    NSString *target = [self targetForRoute:patch[@"route"] createFolders:!already];
+    NSData *data = [self readRegular:[self patchFile:patch name:desired ? @"on.dat" : @"off.dat"]];
+    if (!target || !data) { [self refresh:@"El destino o los archivos no están disponibles."]; return; }
+    BOOL originalExists = [patch[@"originalExists"] boolValue];
+    if (already) {
+        if (![self matchesCurrent:target patch:patch]) { [self refresh:@"El destino cambió. No se reemplazó."]; return; }
+    } else {
+        NSError *error = nil;
+        NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:target error:&error];
+        if (!attrs && !([error.domain isEqualToString:NSCocoaErrorDomain] &&
+            (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError))) {
+            [self refresh:@"No se pudo verificar el destino."]; return;
+        }
+        originalExists = attrs != nil;
+        if (originalExists) {
+            NSData *original = [self readRegular:target];
+            if (!original || ![original writeToFile:[self patchFile:patch name:@"original.dat"] options:NSDataWritingAtomic error:nil]) {
+                [self refresh:@"No se pudo guardar la copia original."]; return;
+            }
+        }
     }
-    if (![data writeToFile:target options:NSDataWritingAtomic error:nil]) {
-        [self refresh:@"No se pudo aplicar el archivo."]; return;
+    if (![data writeToFile:target options:NSDataWritingAtomic error:nil]) { [self refresh:@"No se pudo aplicar el patch."]; return; }
+    patch[@"applied"] = @YES;
+    patch[@"active"] = @(desired);
+    patch[@"originalExists"] = @(originalExists);
+    [self savePatches];
+    [self refresh:desired ? @"Patch encendido." : @"Patch apagado."];
+}
+- (BOOL)restorePatch:(NSMutableDictionary *)patch {
+    if (![patch[@"applied"] boolValue]) return YES;
+    NSString *target = [self targetForRoute:patch[@"route"] createFolders:NO];
+    if (!target || ![self matchesCurrent:target patch:patch]) {
+        [self refresh:@"El destino cambió. No se modificó ni eliminó."]; return NO;
     }
-    _profile[@"active"] = @(desired);
-    [self save];
-    [self refresh:desired ? @"● ENCENDIDO · Archivo aplicado" : @"● APAGADO · Archivo aplicado"];
-}
-- (void)confirmRestore {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Quitar patch" message:@"Se restaurará la copia original. Si el archivo fue creado por el patch, se retirará únicamente ese archivo." preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
-    __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Restaurar" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) { [weakSelf restore]; }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)restore {
-    NSString *target = [self targetForRoute:_profile[@"route"] createFolders:NO];
-    if (!target || ![self matchesCurrent:target]) { [self refresh:@"El destino cambió. No se eliminó ni reemplazó."]; return; }
     BOOL ok;
-    if ([_profile[@"originalExists"] boolValue]) {
-        NSData *original = [self readRegular:self.backup];
+    if ([patch[@"originalExists"] boolValue]) {
+        NSData *original = [self readRegular:[self patchFile:patch name:@"original.dat"]];
         ok = original && [original writeToFile:target options:NSDataWritingAtomic error:nil];
     } else {
         ok = [NSFileManager.defaultManager removeItemAtPath:target error:nil];
     }
-    if (!ok) { [self refresh:@"No se pudo restaurar el original."]; return; }
-    [_profile removeObjectsForKeys:@[@"route", @"originalExists", @"active"]];
-    [self save];
-    [self refresh:@"Patch retirado. Archivos importados conservados."];
+    if (!ok) { [self refresh:@"No se pudo restaurar el original."]; return NO; }
+    patch[@"applied"] = @NO;
+    patch[@"active"] = @NO;
+    patch[@"originalExists"] = @NO;
+    [self savePatches];
+    [self refresh:@"Original restaurado. El patch sigue guardado."];
+    return YES;
+}
+- (void)confirmDelete:(NSMutableDictionary *)patch {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Eliminar patch" message:@"Si se había utilizado, se restaurará primero el destino. Los otros patches no cambiarán." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Eliminar" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        [weakSelf deletePatch:patch];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)deletePatch:(NSMutableDictionary *)patch {
+    if (![_patches containsObject:patch] || ![self restorePatch:patch]) return;
+    NSString *directory = [self patchDirectory:patch];
+    if (!directory || ![NSFileManager.defaultManager removeItemAtPath:directory error:nil]) {
+        [self refresh:@"No se pudo eliminar el patch."]; return;
+    }
+    [_patches removeObject:patch];
+    [self savePatches];
+    [self refresh:@"Patch eliminado."];
+}
+- (void)rebuildList {
+    if (!_listStack) return;
+    for (UIView *v in [_listStack.arrangedSubviews copy]) {
+        [_listStack removeArrangedSubview:v];
+        [v removeFromSuperview];
+    }
+    UILabel *count = [self label:[NSString stringWithFormat:@"MIS PATCHES (%lu)", (unsigned long)_patches.count] size:16 color:UIColor.whiteColor];
+    [_listStack addArrangedSubview:count];
+    if (!_patches.count) {
+        [_listStack addArrangedSubview:[self label:@"Todavía no tienes patches guardados." size:14 color:UIColor.lightGrayColor]];
+        return;
+    }
+    for (NSMutableDictionary *patch in [_patches reverseObjectEnumerator]) {
+        BOOL active = [patch[@"active"] boolValue];
+        BOOL applied = [patch[@"applied"] boolValue];
+        UILabel *name = [self label:patch[@"name"] size:17 color:UIColor.whiteColor];
+        UILabel *route = [self label:[NSString stringWithFormat:@"Documents/Parches/%@", patch[@"route"]] size:13 color:UIColor.lightGrayColor];
+        UILabel *state = [self label:active ? @"● ENCENDIDO" : applied ? @"● APAGADO" : @"● GUARDADO" size:13 color:active ? UIColor.systemGreenColor : UIColor.lightGrayColor];
+        UIColor *toggleColor = active ? [UIColor colorWithWhite:0.24 alpha:1] : [UIColor colorWithRed:0.64 green:0.04 blue:0.1 alpha:1];
+        UIButton *toggle = [self button:active ? @"Apagar" : @"Encender" color:toggleColor icon:@"power"];
+        UIButton *restore = [self button:@"Restaurar" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"arrow.uturn.backward"];
+        UIButton *remove = [self button:@"Eliminar" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"trash"];
+        restore.enabled = applied;
+        __weak typeof(self) weakSelf = self;
+        [toggle addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf applyPatch:patch]; }] forControlEvents:UIControlEventTouchUpInside];
+        [restore addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf restorePatch:patch]; }] forControlEvents:UIControlEventTouchUpInside];
+        [remove addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf confirmDelete:patch]; }] forControlEvents:UIControlEventTouchUpInside];
+        UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[restore, remove]];
+        actions.axis = UILayoutConstraintAxisHorizontal;
+        actions.distribution = UIStackViewDistributionFillEqually;
+        actions.spacing = 8;
+        UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[name, route, state, toggle, actions]];
+        body.axis = UILayoutConstraintAxisVertical;
+        body.spacing = 8;
+        [_listStack addArrangedSubview:[self card:@"PATCH" body:body]];
+    }
 }
 @end
