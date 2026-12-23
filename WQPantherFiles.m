@@ -22,6 +22,10 @@
     UIButton *_offMenu;
     UIButton *_createButton;
     NSInteger _importSlot;
+    // A selected file is staged in the app sandbox; folder selections use a
+    // security-scoped bookmark, never an unapproved container path.
+    NSURL *_selectedDestination;
+    BOOL _selectedDestinationIsDirectory;
     NSMutableDictionary *_profile;
 }
 
@@ -234,7 +238,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _nameField.text = _profile[@"draftName"] ?: @"";
     _routeField.text = _profile[@"draftRoute"] ?: @"";
     [_nameField addTarget:self action:@selector(draftChanged) forControlEvents:UIControlEventEditingChanged];
-    [_routeField addTarget:self action:@selector(draftChanged) forControlEvents:UIControlEventEditingChanged];
+    [_routeField addTarget:self action:@selector(manualRouteChanged) forControlEvents:UIControlEventEditingChanged];
     UIButton *paste = [self button:@"Pegar" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"clipboard"];
     [paste addTarget:self action:@selector(pasteRoute) forControlEvents:UIControlEventTouchUpInside];
     [paste setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -243,7 +247,9 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     routeRow.axis = UILayoutConstraintAxisHorizontal;
     routeRow.spacing = 8;
     UILabel *prefix = [self label:@"Documents/Parches/" size:13 color:UIColor.lightGrayColor];
-    UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[prefix, routeRow]];
+    UIButton *chooseRoute = [self button:@"Seleccionar ruta" color:red icon:@"folder.badge.plus"];
+    [chooseRoute addTarget:self action:@selector(selectRoute) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[prefix, routeRow, chooseRoute]];
     routeBody.axis = UILayoutConstraintAxisVertical;
     routeBody.spacing = 7;
     _createButton = [self button:@"Crear patch" color:red icon:@"plus"];
@@ -278,13 +284,29 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     ]];
     [self refresh:_migrationBlocked ? @"No se pudo trasladar el patch anterior. Sus archivos se conservaron." : nil];
 }
+- (void)manualRouteChanged {
+    _selectedDestination = nil;
+    [self draftChanged];
+}
 - (void)draftChanged {
     _profile[@"draftName"] = _nameField.text ?: @"";
     _profile[@"draftRoute"] = _routeField.text ?: @"";
     [self save];
     _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
 }
+- (void)selectRoute {
+    if (_migrationBlocked || self.presentedViewController) return;
+    [self.view endEditing:YES];
+    // Import-only documents and user-approved directories can be selected here.
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeFolder, UTTypeItem] asCopy:NO];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    _importSlot = 0;
+    [self presentViewController:picker animated:YES completion:nil];
+}
 - (void)pasteRoute {
+    _selectedDestination = nil;
     NSString *value = UIPasteboard.generalPasteboard.string;
     if (value.length) _routeField.text = value;
     [self draftChanged];
@@ -383,6 +405,22 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 - (void)documentPicker:(__unused UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (!url || _migrationBlocked) return;
+    if (_importSlot == 0) {
+        BOOL accessed = [url startAccessingSecurityScopedResource];
+        NSNumber *directory = nil;
+        [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:nil];
+        BOOL isDirectory = directory.boolValue;
+        NSString *displayName = url.lastPathComponent ?: @"";
+        if (accessed) [url stopAccessingSecurityScopedResource];
+        if (!displayName.length) { [self refresh:@"No se pudo seleccionar el destino."]; return; }
+        _selectedDestination = url;
+        _selectedDestinationIsDirectory = isDirectory;
+        // Display the chosen URL; persistence is handled at patch creation.
+        _routeField.text = url.path;
+        [self draftChanged];
+        [self refresh:@"Destino seleccionado. Se respetarán los permisos de iOS."];
+        return;
+    }
     if (![self ensureStorage]) { [self refresh:@"No se pudo abrir el almacenamiento local."]; return; }
     BOOL on = _importSlot == 1;
     BOOL accessed = [url startAccessingSecurityScopedResource];
@@ -408,8 +446,15 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 - (void)createPatch {
     [self.view endEditing:YES];
     if (_migrationBlocked || ![self ready:YES] || ![self ready:NO]) return;
-    NSString *route = [self normalizedRoute:_routeField.text];
-    if (!route) { [self refresh:@"Escribe una ruta de archivo válida dentro de Documents/Parches."]; return; }
+    NSString *route = _selectedDestination ? _selectedDestination.path : [self normalizedRoute:_routeField.text];
+    if (!route) { [self refresh:@"Escribe una ruta válida dentro de Documents/Parches o selecciona un destino autorizado."]; return; }
+    NSData *bookmark = nil;
+    if (_selectedDestination) {
+        BOOL accessed = [_selectedDestination startAccessingSecurityScopedResource];
+        bookmark = [_selectedDestination bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+        if (accessed) [_selectedDestination stopAccessingSecurityScopedResource];
+        if (!bookmark.length) { [self refresh:@"No se pudo conservar el permiso del destino."]; return; }
+    }
     for (NSDictionary *existing in _patches) {
         if ([existing[@"route"] caseInsensitiveCompare:route] == NSOrderedSame) {
             [self refresh:@"Ya existe un patch para ese destino."]; return;
@@ -421,6 +466,10 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     NSMutableDictionary *patch = [@{@"id": NSUUID.UUID.UUIDString, @"name": name, @"route": route,
         @"onName": _profile[@"onName"], @"offName": _profile[@"offName"],
         @"applied": @NO, @"active": @NO, @"originalExists": @NO} mutableCopy];
+    if (bookmark) {
+        patch[@"destinationBookmark"] = bookmark;
+        patch[@"destinationIsDirectory"] = @(_selectedDestinationIsDirectory);
+    }
     if (![self copyDraftToPatch:patch includeBackup:NO]) {
         [self refresh:@"No se pudo guardar el patch."]; return;
     }
@@ -428,6 +477,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [self savePatches];
     _nameField.text = @"";
     _routeField.text = @"";
+    _selectedDestination = nil;
     [self draftChanged];
     [self refresh:@"Patch creado y guardado."];
     [self showPatches];
@@ -441,28 +491,54 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if (![_patches containsObject:patch]) return;
     BOOL already = [patch[@"applied"] boolValue];
     BOOL desired = ![patch[@"active"] boolValue];
-    NSString *target = [self targetForRoute:patch[@"route"] createFolders:!already];
+    NSData *bookmark = patch[@"destinationBookmark"];
+    BOOL securityAccess = NO;
+    NSURL *destination = nil;
+    NSString *target = nil;
+    if ([bookmark isKindOfClass:NSData.class]) {
+        BOOL stale = NO;
+        destination = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+        if (!destination || stale || [patch[@"destinationIsDirectory"] boolValue]) {
+            [self refresh:@"Selecciona un archivo de destino válido; las carpetas no se sobrescriben."];
+            return;
+        }
+        securityAccess = [destination startAccessingSecurityScopedResource];
+        if (!securityAccess) { [self refresh:@"iOS no concedió acceso al archivo seleccionado."]; return; }
+        target = destination.path;
+    } else {
+        target = [self targetForRoute:patch[@"route"] createFolders:!already];
+    }
     NSData *data = [self readRegular:[self patchFile:patch name:desired ? @"on.dat" : @"off.dat"]];
-    if (!target || !data) { [self refresh:@"El destino o los archivos no están disponibles."]; return; }
+    if (!target || !data) {
+        if (securityAccess) [destination stopAccessingSecurityScopedResource];
+        [self refresh:@"El destino o los archivos no están disponibles."]; return;
+    }
     BOOL originalExists = [patch[@"originalExists"] boolValue];
     if (already) {
-        if (![self matchesCurrent:target patch:patch]) { [self refresh:@"El destino cambió. No se reemplazó."]; return; }
+        if (![self matchesCurrent:target patch:patch]) {
+            if (securityAccess) [destination stopAccessingSecurityScopedResource];
+            [self refresh:@"El destino cambió. No se reemplazó."]; return;
+        }
     } else {
         NSError *error = nil;
         NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:target error:&error];
         if (!attrs && !([error.domain isEqualToString:NSCocoaErrorDomain] &&
             (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError))) {
+            if (securityAccess) [destination stopAccessingSecurityScopedResource];
             [self refresh:@"No se pudo verificar el destino."]; return;
         }
         originalExists = attrs != nil;
         if (originalExists) {
             NSData *original = [self readRegular:target];
             if (!original || ![original writeToFile:[self patchFile:patch name:@"original.dat"] options:NSDataWritingAtomic error:nil]) {
+                if (securityAccess) [destination stopAccessingSecurityScopedResource];
                 [self refresh:@"No se pudo guardar la copia original."]; return;
             }
         }
     }
-    if (![data writeToFile:target options:NSDataWritingAtomic error:nil]) { [self refresh:@"No se pudo aplicar el patch."]; return; }
+    BOOL wrote = [data writeToFile:target options:NSDataWritingAtomic error:nil];
+    if (securityAccess) [destination stopAccessingSecurityScopedResource];
+    if (!wrote) { [self refresh:@"No se pudo aplicar el patch."]; return; }
     patch[@"applied"] = @YES;
     patch[@"active"] = @(desired);
     patch[@"originalExists"] = @(originalExists);
@@ -471,8 +547,24 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 }
 - (BOOL)restorePatch:(NSMutableDictionary *)patch {
     if (![patch[@"applied"] boolValue]) return YES;
-    NSString *target = [self targetForRoute:patch[@"route"] createFolders:NO];
+    NSData *bookmark = patch[@"destinationBookmark"];
+    NSURL *destination = nil;
+    BOOL securityAccess = NO;
+    NSString *target = nil;
+    if ([bookmark isKindOfClass:NSData.class]) {
+        BOOL stale = NO;
+        destination = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
+        if (!destination || stale || [patch[@"destinationIsDirectory"] boolValue]) {
+            [self refresh:@"No se pudo recuperar el acceso al archivo original."]; return NO;
+        }
+        securityAccess = [destination startAccessingSecurityScopedResource];
+        if (!securityAccess) { [self refresh:@"iOS no concedió acceso al archivo original."]; return NO; }
+        target = destination.path;
+    } else {
+        target = [self targetForRoute:patch[@"route"] createFolders:NO];
+    }
     if (!target || ![self matchesCurrent:target patch:patch]) {
+        if (securityAccess) [destination stopAccessingSecurityScopedResource];
         [self refresh:@"El destino cambió. No se modificó ni eliminó."]; return NO;
     }
     BOOL ok;
@@ -482,6 +574,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     } else {
         ok = [NSFileManager.defaultManager removeItemAtPath:target error:nil];
     }
+    if (securityAccess) [destination stopAccessingSecurityScopedResource];
     if (!ok) { [self refresh:@"No se pudo restaurar el original."]; return NO; }
     patch[@"applied"] = @NO;
     patch[@"active"] = @NO;
