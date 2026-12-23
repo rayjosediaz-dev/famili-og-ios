@@ -12,6 +12,7 @@
     UIButton *_onFileButton;
     UIButton *_offFileButton;
     UITextField *_destination;
+    UITextField *_profileName;
     UIButton *_browseButton;
     UISwitch *_switch;
     UIButton *_configurationButton;
@@ -25,6 +26,7 @@ static NSString *const kPantherFilesFolder = @"PantherSwitch";
 static NSString *const kPantherFileDestination = @"PantherSwitch.destination";
 static NSString *const kPantherFileActive = @"PantherSwitch.active";
 static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
+static NSString *const kPantherFilesName = @"PantherSwitch.name";
 - (NSString *)storage { return [NSHomeDirectory() stringByAppendingPathComponent:[@"Documents" stringByAppendingPathComponent:kPantherFilesFolder]]; }
 - (NSString *)storedFile:(BOOL)on { return [[self storage] stringByAppendingPathComponent:(on ? @"encender.dat" : @"apagar.dat")]; }
 - (NSString *)documents {
@@ -128,6 +130,19 @@ static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
     [_offFileButton setTitle:@"＋  Importar archivo de apagado" forState:UIControlStateNormal];
     [_onFileButton addTarget:self action:@selector(importOn) forControlEvents:UIControlEventTouchUpInside];
     [_offFileButton addTarget:self action:@selector(importOff) forControlEvents:UIControlEventTouchUpInside];
+    UILabel *nameTitle = [UILabel new];
+    nameTitle.text = @"Nombre personalizado";
+    nameTitle.textColor = UIColor.lightGrayColor;
+    nameTitle.font = [UIFont systemFontOfSize:13];
+    _profileName = [UITextField new];
+    _profileName.placeholder = @"Escribe un nombre";
+    _profileName.text = [NSUserDefaults.standardUserDefaults stringForKey:kPantherFilesName] ?: @"";
+    _profileName.textColor = UIColor.whiteColor;
+    _profileName.borderStyle = UITextBorderStyleRoundedRect;
+    _profileName.backgroundColor = [UIColor colorWithWhite:0.14 alpha:1];
+    _profileName.delegate = self;
+    [_profileName addTarget:self action:@selector(updateProfileName) forControlEvents:UIControlEventEditingChanged];
+    [_profileName.heightAnchor constraintEqualToConstant:48].active = YES;
     _destination = [UITextField new];
     _destination.placeholder = @"Ejemplo: ajustes/configuracion.json";
     _destination.text = [NSUserDefaults.standardUserDefaults stringForKey:kPantherFileDestination] ?: @"";
@@ -152,7 +167,9 @@ static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
     _switch.onTintColor = [UIColor colorWithRed:0.1 green:0.83 blue:0.3 alpha:1];
     [_switch addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
     _configurationButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_configurationButton setTitle:@"Archivos de activación" forState:UIControlStateNormal];
+    [self updateProfileName];
+    _configurationButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [_configurationButton setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     _configurationButton.titleLabel.font = [UIFont boldSystemFontOfSize:17];
     _configurationButton.tintColor = UIColor.whiteColor;
     _configurationButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
@@ -169,7 +186,7 @@ static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
     help.numberOfLines = 0;
     help.textColor = UIColor.lightGrayColor;
     help.font = [UIFont systemFontOfSize:12];
-    _configurationStack = [[UIStackView alloc] initWithArrangedSubviews:@[_onFileButton, _offFileButton, pathTitle, _destination, _browseButton, _status, help]];
+    _configurationStack = [[UIStackView alloc] initWithArrangedSubviews:@[nameTitle, _profileName, _onFileButton, _offFileButton, pathTitle, _destination, _browseButton, _status, help]];
     _configurationStack.axis = UILayoutConstraintAxisVertical;
     _configurationStack.spacing = 16;
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[switchRow]];
@@ -202,6 +219,11 @@ static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
     _switch.on = _active;
     [self updateStatus:nil];
     [self setConfigurationCollapsed:[NSUserDefaults.standardUserDefaults boolForKey:kPantherFilesCollapsed]];
+}
+- (void)updateProfileName {
+    NSString *name = [_profileName.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    [_configurationButton setTitle:name.length ? name : @"Archivos de activación" forState:UIControlStateNormal];
+    [NSUserDefaults.standardUserDefaults setObject:name ?: @"" forKey:kPantherFilesName];
 }
 - (void)setConfigurationCollapsed:(BOOL)collapsed {
     _collapsed = collapsed;
