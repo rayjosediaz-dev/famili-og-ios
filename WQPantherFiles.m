@@ -14,12 +14,17 @@
     UITextField *_destination;
     UIButton *_browseButton;
     UISwitch *_switch;
+    UIButton *_configurationButton;
+    UIStackView *_mainStack;
+    UIStackView *_configurationStack;
+    BOOL _collapsed;
     NSInteger _importSlot;
     BOOL _active;
 }
 static NSString *const kPantherFilesFolder = @"PantherSwitch";
 static NSString *const kPantherFileDestination = @"PantherSwitch.destination";
 static NSString *const kPantherFileActive = @"PantherSwitch.active";
+static NSString *const kPantherFilesCollapsed = @"PantherSwitch.collapsed";
 - (NSString *)storage { return [NSHomeDirectory() stringByAppendingPathComponent:[@"Documents" stringByAppendingPathComponent:kPantherFilesFolder]]; }
 - (NSString *)storedFile:(BOOL)on { return [[self storage] stringByAppendingPathComponent:(on ? @"encender.dat" : @"apagar.dat")]; }
 - (NSString *)documents {
@@ -117,11 +122,6 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     _status.textAlignment = NSTextAlignmentCenter;
     _status.numberOfLines = 0;
     _status.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    UILabel *heading = [UILabel new];
-    heading.text = @"ARCHIVOS DE ACTIVACIÓN";
-    heading.textColor = UIColor.whiteColor;
-    heading.font = [UIFont boldSystemFontOfSize:19];
-    heading.textAlignment = NSTextAlignmentCenter;
     _onFileButton = [UIButton buttonWithType:UIButtonTypeSystem];
     _offFileButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_onFileButton setTitle:@"＋  Importar archivo de encendido" forState:UIControlStateNormal];
@@ -151,11 +151,16 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     _switch = [UISwitch new];
     _switch.onTintColor = [UIColor colorWithRed:0.1 green:0.83 blue:0.3 alpha:1];
     [_switch addTarget:self action:@selector(toggleChanged:) forControlEvents:UIControlEventValueChanged];
-    UILabel *switchLabel = [UILabel new];
-    switchLabel.text = @"Encender / Apagar";
-    switchLabel.textColor = UIColor.whiteColor;
-    switchLabel.font = [UIFont boldSystemFontOfSize:18];
-    UIStackView *switchRow = [[UIStackView alloc] initWithArrangedSubviews:@[switchLabel, _switch]];
+    _configurationButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_configurationButton setTitle:@"Archivos de activación" forState:UIControlStateNormal];
+    _configurationButton.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+    _configurationButton.tintColor = UIColor.whiteColor;
+    _configurationButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [_configurationButton addTarget:self action:@selector(toggleConfiguration) forControlEvents:UIControlEventTouchUpInside];
+    [_configurationButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [_switch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    _switch.accessibilityLabel = @"Encender o apagar archivo";
+    UIStackView *switchRow = [[UIStackView alloc] initWithArrangedSubviews:@[_configurationButton, _switch]];
     switchRow.axis = UILayoutConstraintAxisHorizontal;
     switchRow.alignment = UIStackViewAlignmentCenter;
     switchRow.distribution = UIStackViewDistributionEqualSpacing;
@@ -164,7 +169,11 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     help.numberOfLines = 0;
     help.textColor = UIColor.lightGrayColor;
     help.font = [UIFont systemFontOfSize:12];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[heading, _onFileButton, _offFileButton, pathTitle, _destination, _browseButton, switchRow, _status, help]];
+    _configurationStack = [[UIStackView alloc] initWithArrangedSubviews:@[_onFileButton, _offFileButton, pathTitle, _destination, _browseButton, _status, help]];
+    _configurationStack.axis = UILayoutConstraintAxisVertical;
+    _configurationStack.spacing = 16;
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[switchRow]];
+    _mainStack = stack;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -192,6 +201,33 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     _active = [NSUserDefaults.standardUserDefaults boolForKey:kPantherFileActive];
     _switch.on = _active;
     [self updateStatus:nil];
+    [self setConfigurationCollapsed:[NSUserDefaults.standardUserDefaults boolForKey:kPantherFilesCollapsed]];
+}
+- (void)setConfigurationCollapsed:(BOOL)collapsed {
+    _collapsed = collapsed;
+    if (collapsed) {
+        [_mainStack removeArrangedSubview:_configurationStack];
+        [_configurationStack removeFromSuperview];
+    } else if (_configurationStack.superview != _mainStack) {
+        [_mainStack addArrangedSubview:_configurationStack];
+    }
+    _configurationButton.accessibilityHint = collapsed ? @"Toca para mostrar la configuración" : @"Toca para plegar la configuración";
+    _configurationButton.accessibilityValue = collapsed ? @"Configuración plegada" : @"Configuración visible";
+    [NSUserDefaults.standardUserDefaults setBool:collapsed forKey:kPantherFilesCollapsed];
+}
+- (void)toggleConfiguration {
+    [self.view endEditing:YES];
+    if (!_collapsed && [self safeDestination]) {
+        [NSUserDefaults.standardUserDefaults setObject:_destination.text forKey:kPantherFileDestination];
+    }
+    [self setConfigurationCollapsed:!_collapsed];
+}
+- (void)showSwitchError:(NSString *)message {
+    [self updateStatus:message];
+    if (!_collapsed) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"No se pudo aplicar el archivo" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Aceptar" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)updateStatus:(NSString *)message {
     BOOL hasOn = [NSFileManager.defaultManager fileExistsAtPath:[self storedFile:YES]];
@@ -234,7 +270,7 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     NSString *target=[self safeDestination];
     if (!target) {
         sender.on=_active;
-        [self updateStatus:@"Indica un archivo válido dentro de Documents."];
+        [self showSwitchError:@"Indica un archivo válido dentro de Documents."];
         return;
     }
     NSString *source=[self storedFile:desired];
@@ -243,16 +279,16 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     NSData *data = [sourceAttrs[NSFileType] isEqualToString:NSFileTypeRegular] && [[source stringByResolvingSymlinksInPath] isEqualToString:expectedSource] ? [NSData dataWithContentsOfFile:source] : nil;
     if (!data) {
         sender.on=_active;
-        [self updateStatus:desired?@"Importa primero el archivo de encendido.":@"Importa primero el archivo de apagado."];
+        [self showSwitchError:desired?@"Importa primero el archivo de encendido.":@"Importa primero el archivo de apagado."];
         return;
     }
     // Never allow the output to overwrite either imported source.
     if ([target isEqualToString:[self storedFile:YES]] || [target isEqualToString:[self storedFile:NO]]) {
-        sender.on=_active; [self updateStatus:@"Destino no permitido."]; return;
+        sender.on=_active; [self showSwitchError:@"Destino no permitido."]; return;
     }
     NSError *error=nil;
     if (![data writeToFile:target options:NSDataWritingAtomic error:&error]) {
-        sender.on=_active; [self updateStatus:error.localizedDescription ?: @"No se pudo escribir el destino."]; return;
+        sender.on=_active; [self showSwitchError:error.localizedDescription ?: @"No se pudo escribir el destino."]; return;
     }
     _active=desired;
     [NSUserDefaults.standardUserDefaults setBool:desired forKey:kPantherFileActive];
