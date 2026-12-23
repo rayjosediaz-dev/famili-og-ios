@@ -10,7 +10,8 @@
     UILabel *_status;
     UITextField *_routeField;
     UITextField *_nameField;
-    UISegmentedControl *_tabs;
+    UIViewController *_patchListController;
+    UILabel *_listStatus;
     UIStackView *_formStack;
     UIStackView *_listStack;
     NSMutableArray<NSMutableDictionary *> *_patches;
@@ -226,9 +227,6 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [self migrateLegacy];
 
     UIColor *red = [UIColor colorWithRed:0.72 green:0.04 blue:0.1 alpha:1];
-    _tabs = [[UISegmentedControl alloc] initWithItems:@[@"Crear patch", @"Mis patches"]];
-    _tabs.selectedSegmentIndex = 0;
-    [_tabs addTarget:self action:@selector(tabChanged) forControlEvents:UIControlEventValueChanged];
     UIView *on = [self fileCard:YES];
     UIView *off = [self fileCard:NO];
     _nameField = [self field:@"Nombre del patch"];
@@ -253,12 +251,11 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _formStack = [[UIStackView alloc] initWithArrangedSubviews:@[on, off, [self card:@"NOMBRE" body:_nameField], [self card:@"RUTA DEL PATCH" body:routeBody], _createButton]];
     _formStack.axis = UILayoutConstraintAxisVertical;
     _formStack.spacing = 12;
-    _listStack = [[UIStackView alloc] init];
-    _listStack.axis = UILayoutConstraintAxisVertical;
-    _listStack.spacing = 12;
+    UIButton *openPatches = [self button:@"Mis patches" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"folder"];
+    [openPatches addTarget:self action:@selector(showPatches) forControlEvents:UIControlEventTouchUpInside];
     _status = [self label:@"" size:14 color:UIColor.lightGrayColor];
     _status.textAlignment = NSTextAlignmentCenter;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_tabs, _formStack, _listStack, _status]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_formStack, openPatches, _status]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 14;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -280,7 +277,6 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
     ]];
     [self refresh:_migrationBlocked ? @"No se pudo trasladar el patch anterior. Sus archivos se conservaron." : nil];
-    [self tabChanged];
 }
 - (void)draftChanged {
     _profile[@"draftName"] = _nameField.text ?: @"";
@@ -293,12 +289,59 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if (value.length) _routeField.text = value;
     [self draftChanged];
 }
-- (void)tabChanged {
+- (void)showPatches {
     [self.view endEditing:YES];
-    BOOL listing = _tabs.selectedSegmentIndex == 1;
-    _formStack.hidden = listing;
-    _listStack.hidden = !listing;
+    if (_patchListController || self.presentedViewController) return;
+    UIViewController *controller = [UIViewController new];
+    controller.title = @"Mis patches";
+    controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    controller.view.backgroundColor = UIColor.blackColor;
+    controller.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Volver" style:UIBarButtonItemStylePlain target:self action:@selector(closePatches)];
+    _patchListController = controller;
+
+    _listStack = [[UIStackView alloc] init];
+    _listStack.axis = UILayoutConstraintAxisVertical;
+    _listStack.spacing = 12;
+    _listStatus = [self label:@"" size:14 color:UIColor.lightGrayColor];
+    _listStatus.textAlignment = NSTextAlignmentCenter;
+    _listStatus.hidden = YES;
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[_listStack, _listStatus]];
+    content.axis = UILayoutConstraintAxisVertical;
+    content.spacing = 14;
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [controller.view addSubview:scroll];
+    [scroll addSubview:content];
+    UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],
+        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
+        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
+    ]];
     [self rebuildList];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.navigationBar.tintColor = UIColor.whiteColor;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+- (void)closePatches {
+    if (!_patchListController) return;
+    __weak typeof(self) weakSelf = self;
+    [_patchListController dismissViewControllerAnimated:YES completion:^{
+        typeof(self) owner = weakSelf;
+        if (!owner) return;
+        owner->_patchListController = nil;
+        owner->_listStack = nil;
+        owner->_listStatus = nil;
+    }];
 }
 - (void)refresh:(NSString *)message {
     for (NSNumber *slot in @[@YES, @NO]) {
@@ -323,6 +366,8 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
     _status.text = message ?: @"";
     _status.hidden = _status.text.length == 0;
+    _listStatus.text = message ?: @"";
+    _listStatus.hidden = _listStatus.text.length == 0;
     [self rebuildList];
 }
 - (void)importOn { [self importSlot:1]; }
@@ -384,9 +429,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _nameField.text = @"";
     _routeField.text = @"";
     [self draftChanged];
-    _tabs.selectedSegmentIndex = 1;
-    [self tabChanged];
-    [self refresh:@"Patch creado y guardado."];
+    [self refresh:@"Patch creado. Disponible en Mis patches."];
 }
 - (BOOL)matchesCurrent:(NSString *)target patch:(NSDictionary *)patch {
     NSData *actual = [self readRegular:target];
@@ -453,7 +496,8 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [alert addAction:[UIAlertAction actionWithTitle:@"Eliminar" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
         [weakSelf deletePatch:patch];
     }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    UIViewController *presenter = _patchListController ?: self;
+    [presenter presentViewController:alert animated:YES completion:nil];
 }
 - (void)deletePatch:(NSMutableDictionary *)patch {
     if (![_patches containsObject:patch] || ![self restorePatch:patch]) return;
@@ -471,7 +515,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         [_listStack removeArrangedSubview:v];
         [v removeFromSuperview];
     }
-    UILabel *count = [self label:[NSString stringWithFormat:@"MIS PATCHES (%lu)", (unsigned long)_patches.count] size:16 color:UIColor.whiteColor];
+    UILabel *count = [self label:[NSString stringWithFormat:@"%lu patches guardados", (unsigned long)_patches.count] size:16 color:UIColor.whiteColor];
     [_listStack addArrangedSubview:count];
     if (!_patches.count) {
         [_listStack addArrangedSubview:[self label:@"Todavía no tienes patches guardados." size:14 color:UIColor.lightGrayColor]];
