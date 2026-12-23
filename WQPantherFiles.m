@@ -429,7 +429,8 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _nameField.text = @"";
     _routeField.text = @"";
     [self draftChanged];
-    [self refresh:@"Patch creado. Disponible en Mis patches."];
+    [self refresh:@"Patch creado y guardado."];
+    [self showPatches];
 }
 - (BOOL)matchesCurrent:(NSString *)target patch:(NSDictionary *)patch {
     NSData *actual = [self readRegular:target];
@@ -466,7 +467,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     patch[@"active"] = @(desired);
     patch[@"originalExists"] = @(originalExists);
     [self savePatches];
-    [self refresh:desired ? @"Patch encendido." : @"Patch apagado."];
+    [self refresh:nil];
 }
 - (BOOL)restorePatch:(NSMutableDictionary *)patch {
     if (![patch[@"applied"] boolValue]) return YES;
@@ -515,35 +516,56 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         [_listStack removeArrangedSubview:v];
         [v removeFromSuperview];
     }
-    UILabel *count = [self label:[NSString stringWithFormat:@"%lu patches guardados", (unsigned long)_patches.count] size:16 color:UIColor.whiteColor];
-    [_listStack addArrangedSubview:count];
     if (!_patches.count) {
         [_listStack addArrangedSubview:[self label:@"Todavía no tienes patches guardados." size:14 color:UIColor.lightGrayColor]];
         return;
     }
     for (NSMutableDictionary *patch in [_patches reverseObjectEnumerator]) {
         BOOL active = [patch[@"active"] boolValue];
-        BOOL applied = [patch[@"applied"] boolValue];
         UILabel *name = [self label:patch[@"name"] size:17 color:UIColor.whiteColor];
-        UILabel *route = [self label:[NSString stringWithFormat:@"Documents/Parches/%@", patch[@"route"]] size:13 color:UIColor.lightGrayColor];
-        UILabel *state = [self label:active ? @"● ENCENDIDO" : applied ? @"● APAGADO" : @"● GUARDADO" size:13 color:active ? UIColor.systemGreenColor : UIColor.lightGrayColor];
-        UIColor *toggleColor = active ? [UIColor colorWithWhite:0.24 alpha:1] : [UIColor colorWithRed:0.64 green:0.04 blue:0.1 alpha:1];
-        UIButton *toggle = [self button:active ? @"Apagar" : @"Encender" color:toggleColor icon:@"power"];
-        UIButton *restore = [self button:@"Restaurar" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"arrow.uturn.backward"];
-        UIButton *remove = [self button:@"Eliminar" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"trash"];
-        restore.enabled = applied;
+        UISwitch *toggle = [UISwitch new];
+        toggle.onTintColor = UIColor.systemGreenColor;
+        toggle.on = active;
+        toggle.accessibilityLabel = [NSString stringWithFormat:@"Activar o apagar %@", patch[@"name"]];
+        [toggle setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [toggle setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         __weak typeof(self) weakSelf = self;
-        [toggle addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf applyPatch:patch]; }] forControlEvents:UIControlEventTouchUpInside];
-        [restore addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf restorePatch:patch]; }] forControlEvents:UIControlEventTouchUpInside];
-        [remove addAction:[UIAction actionWithHandler:^(__unused UIAction *action) { [weakSelf confirmDelete:patch]; }] forControlEvents:UIControlEventTouchUpInside];
-        UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[restore, remove]];
-        actions.axis = UILayoutConstraintAxisHorizontal;
-        actions.distribution = UIStackViewDistributionFillEqually;
-        actions.spacing = 8;
-        UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[name, route, state, toggle, actions]];
-        body.axis = UILayoutConstraintAxisVertical;
-        body.spacing = 8;
-        [_listStack addArrangedSubview:[self card:@"PATCH" body:body]];
+        [toggle addAction:[UIAction actionWithHandler:^(__unused UIAction *action) {
+            [weakSelf applyPatch:patch];
+        }] forControlEvents:UIControlEventValueChanged];
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[name, toggle]];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.spacing = 12;
+        row.layoutMargins = UIEdgeInsetsMake(15, 16, 15, 16);
+        row.layoutMarginsRelativeArrangement = YES;
+        row.backgroundColor = [UIColor colorWithWhite:0.105 alpha:1];
+        row.layer.cornerRadius = 14;
+        [row.heightAnchor constraintGreaterThanOrEqualToConstant:62].active = YES;
+        // Recovery remains available by holding the row, without placing extra
+        // controls in the normal name-and-switch list.
+        UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(patchRecoveryHeld:)];
+        row.tag = (NSInteger)[_patches indexOfObjectIdenticalTo:patch];
+        [row addGestureRecognizer:hold];
+        [_listStack addArrangedSubview:row];
     }
+}
+- (void)patchRecoveryHeld:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    NSInteger index = gesture.view.tag;
+    if (index < 0 || (NSUInteger)index >= _patches.count) return;
+    NSMutableDictionary *patch = _patches[(NSUInteger)index];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:patch[@"name"] message:@"Eliminar el patch restaura primero el destino original, si se había utilizado." preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    if ([patch[@"applied"] boolValue]) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Restaurar original" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            [weakSelf restorePatch:patch];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"Eliminar patch" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        [weakSelf deletePatch:patch];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    [_patchListController presentViewController:alert animated:YES completion:nil];
 }
 @end
