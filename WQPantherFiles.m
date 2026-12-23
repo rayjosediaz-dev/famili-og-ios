@@ -195,6 +195,12 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if ([route hasPrefix:absolutePrefix]) route = [route substringFromIndex:absolutePrefix.length];
     else if ([route hasPrefix:@"Documents/Parches/"]) route = [route substringFromIndex:@"Documents/Parches/".length];
     else if ([route hasPrefix:@"Parches/"]) route = [route substringFromIndex:@"Parches/".length];
+    else if ([route hasPrefix:@"/private/var/mobile/Containers/Data/Application/"] ||
+             [route hasPrefix:@"/var/mobile/Containers/Data/Application/"]) {
+        // A pasted app-container path is not a grant to read or write another app's files.
+        // Keep it visible for explanation, but never reinterpret it under Parches.
+        return nil;
+    }
     else if ([route hasPrefix:@"/"] || [route hasPrefix:@"Documents/"]) return nil;
     if (!route.length || route.length > 1000) return nil;
     NSArray<NSString *> *parts = [route componentsSeparatedByString:@"/"];
@@ -242,7 +248,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     UIStackView *routeRow = [[UIStackView alloc] initWithArrangedSubviews:@[_routeField, paste]];
     routeRow.axis = UILayoutConstraintAxisHorizontal;
     routeRow.spacing = 8;
-    UILabel *prefix = [self label:@"Documents/Parches/" size:13 color:UIColor.lightGrayColor];
+    UILabel *prefix = [self label:@"Destino local: Documents/Parches/. Las rutas privadas de otras apps no son accesibles por pegarlas." size:13 color:UIColor.lightGrayColor];
     UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[prefix, routeRow]];
     routeBody.axis = UILayoutConstraintAxisVertical;
     routeBody.spacing = 7;
@@ -409,7 +415,14 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [self.view endEditing:YES];
     if (_migrationBlocked || ![self ready:YES] || ![self ready:NO]) return;
     NSString *route = [self normalizedRoute:_routeField.text];
-    if (!route) { [self refresh:@"Escribe una ruta de archivo válida dentro de Documents/Parches."]; return; }
+    if (!route) {
+        NSString *input = [_routeField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        BOOL otherApp = [input hasPrefix:@"/private/var/mobile/Containers/Data/Application/"] ||
+                        [input hasPrefix:@"/var/mobile/Containers/Data/Application/"];
+        [self refresh:otherApp ?
+            @"Esta ruta pertenece a un contenedor de iOS. No es accesible por escribirla o pegarla. Importa el archivo mediante Archivos si tienes permiso, o usa Documents/Parches dentro de esta app." :
+            @"Escribe una ruta válida dentro de Documents/Parches."]; return;
+    }
     for (NSDictionary *existing in _patches) {
         if ([existing[@"route"] caseInsensitiveCompare:route] == NSOrderedSame) {
             [self refresh:@"Ya existe un patch para ese destino."]; return;
