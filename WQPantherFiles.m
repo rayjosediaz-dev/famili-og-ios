@@ -85,7 +85,11 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     [self.view addSubview:stack];
     for (UIButton *b in @[_onFileButton,_offFileButton]) {
         b.backgroundColor = red; b.tintColor = UIColor.whiteColor;
-        b.layer.cornerRadius = 12; b.contentEdgeInsets = UIEdgeInsetsMake(14,8,14,8);
+        b.layer.cornerRadius = 12;
+        UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
+        configuration.contentInsets = NSDirectionalEdgeInsetsMake(14, 8, 14, 8);
+        configuration.baseForegroundColor = UIColor.whiteColor;
+        b.configuration = configuration;
         [b.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
     }
     [_destination.heightAnchor constraintEqualToConstant:48].active = YES;
