@@ -1,7 +1,6 @@
 // Panther file switch: imports two local files and copies the selected file
 // to a user-chosen destination inside this app's Documents directory.
-// The original destination is backed up before the first switch, and restored
-// when the configuration is deleted. This feature never writes to another app.
+// This feature never writes to another app.
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -13,6 +12,7 @@
     UIButton *_onFileButton;
     UIButton *_offFileButton;
     UITextField *_destination;
+    UIButton *_browseButton;
     UISwitch *_switch;
     NSInteger _importSlot;
     BOOL _active;
@@ -22,10 +22,89 @@ static NSString *const kPantherFileDestination = @"PantherSwitch.destination";
 static NSString *const kPantherFileActive = @"PantherSwitch.active";
 - (NSString *)storage { return [NSHomeDirectory() stringByAppendingPathComponent:[@"Documents" stringByAppendingPathComponent:kPantherFilesFolder]]; }
 - (NSString *)storedFile:(BOOL)on { return [[self storage] stringByAppendingPathComponent:(on ? @"encender.dat" : @"apagar.dat")]; }
+- (NSString *)documents {
+    return [[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] stringByResolvingSymlinksInPath];
+}
+- (BOOL)isLocalDirectory:(NSString *)path {
+    NSString *root = self.documents;
+    NSString *canonical = [path stringByResolvingSymlinksInPath];
+    if (![canonical isEqualToString:path]) return NO;
+    if (![path isEqualToString:root] && ![path hasPrefix:[root stringByAppendingString:@"/"]]) return NO;
+    NSString *reserved = [root stringByAppendingPathComponent:kPantherFilesFolder];
+    if ([path isEqualToString:reserved] || [path hasPrefix:[reserved stringByAppendingString:@"/"]]) return NO;
+    BOOL directory = NO;
+    return [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&directory] && directory;
+}
 - (NSString *)safeDestination {
     NSString *name = [_destination.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (!name.length || [name containsString:@"/"] || [name isEqualToString:@"."] || [name isEqualToString:@".."]) return nil;
-    return [[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:name];
+    if (!name.length || [name hasPrefix:@"/"]) return nil;
+    for (NSString *part in [name componentsSeparatedByString:@"/"]) {
+        if (!part.length || [part isEqualToString:@"."] || [part isEqualToString:@".."]) return nil;
+    }
+    NSString *target = [self.documents stringByAppendingPathComponent:name];
+    if (![self isLocalDirectory:target.stringByDeletingLastPathComponent]) return nil;
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:target error:NULL];
+    if (attrs && ![attrs[NSFileType] isEqualToString:NSFileTypeRegular]) return nil;
+    if (![[target stringByResolvingSymlinksInPath] isEqualToString:target]) return nil;
+    return target;
+}
+- (void)browseDestination {
+    [self.view endEditing:YES];
+    [self browseFolder:self.documents];
+}
+- (void)browseFolder:(NSString *)folder {
+    if (![self isLocalDirectory:folder]) return;
+    NSString *root = self.documents;
+    NSString *relative = [folder isEqualToString:root] ? @"" : [folder substringFromIndex:root.length + 1];
+    NSString *title = relative.length ? [@"Documents/" stringByAppendingString:relative] : @"Documents";
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:title message:@"Elige una carpeta de esta app." preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [menu addAction:[UIAlertAction actionWithTitle:@"Elegir esta carpeta" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        WQPantherFilesViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf promptFilenameInFolder:relative];
+    }]];
+    if (relative.length) {
+        [menu addAction:[UIAlertAction actionWithTitle:@"Volver a la carpeta anterior" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            [weakSelf browseFolder:folder.stringByDeletingLastPathComponent];
+        }]];
+    }
+    NSArray<NSString *> *names = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+    for (NSString *name in names) {
+        if ([name hasPrefix:@"."]) continue;
+        NSString *child = [folder stringByAppendingPathComponent:name];
+        if (![self isLocalDirectory:child]) continue;
+        [menu addAction:[UIAlertAction actionWithTitle:[@"📁 " stringByAppendingString:name] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            [weakSelf browseFolder:child];
+        }]];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    menu.popoverPresentationController.sourceView = _browseButton;
+    menu.popoverPresentationController.sourceRect = _browseButton.bounds;
+    [self presentViewController:menu animated:YES completion:nil];
+}
+- (void)promptFilenameInFolder:(NSString *)relative {
+    UIAlertController *prompt = [UIAlertController alertControllerWithTitle:@"Nombre del archivo" message:@"Indica el nombre de destino." preferredStyle:UIAlertControllerStyleAlert];
+    [prompt addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"configuracion.json";
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakPrompt = prompt;
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    [prompt addAction:[UIAlertAction actionWithTitle:@"Usar destino" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        WQPantherFilesViewController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSString *name = [weakPrompt.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!name.length || [name containsString:@"/"] || [name isEqualToString:@"."] || [name isEqualToString:@".."]) {
+            [strongSelf updateStatus:@"Nombre de archivo no válido."];
+            return;
+        }
+        strongSelf->_destination.text = relative.length ? [relative stringByAppendingPathComponent:name] : name;
+        [strongSelf updateStatus:@"Destino seleccionado. Aplica con el interruptor."];
+    }]];
+    [self presentViewController:prompt animated:YES completion:nil];
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -50,7 +129,7 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     [_onFileButton addTarget:self action:@selector(importOn) forControlEvents:UIControlEventTouchUpInside];
     [_offFileButton addTarget:self action:@selector(importOff) forControlEvents:UIControlEventTouchUpInside];
     _destination = [UITextField new];
-    _destination.placeholder = @"Ejemplo: configuracion.json";
+    _destination.placeholder = @"Ejemplo: ajustes/configuracion.json";
     _destination.text = [NSUserDefaults.standardUserDefaults stringForKey:kPantherFileDestination] ?: @"";
     _destination.textColor = UIColor.whiteColor;
     _destination.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -59,7 +138,14 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     _destination.backgroundColor = [UIColor colorWithWhite:0.14 alpha:1];
     _destination.delegate = self;
     UILabel *pathTitle = [UILabel new];
-    pathTitle.text = @"Destino en Documents (nombre de archivo)";
+    pathTitle.text = @"Destino en Documents";
+    _browseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_browseButton setTitle:@"📁  Elegir carpeta" forState:UIControlStateNormal];
+    [_browseButton addTarget:self action:@selector(browseDestination) forControlEvents:UIControlEventTouchUpInside];
+    _browseButton.tintColor = UIColor.whiteColor;
+    _browseButton.backgroundColor = [UIColor colorWithWhite:0.18 alpha:1];
+    _browseButton.layer.cornerRadius = 12;
+    [_browseButton.heightAnchor constraintEqualToConstant:44].active = YES;
     pathTitle.textColor = UIColor.lightGrayColor;
     pathTitle.font = [UIFont systemFontOfSize:13];
     _switch = [UISwitch new];
@@ -78,22 +164,30 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     help.numberOfLines = 0;
     help.textColor = UIColor.lightGrayColor;
     help.font = [UIFont systemFontOfSize:12];
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[heading, _onFileButton, _offFileButton, pathTitle, _destination, switchRow, _status, help]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[heading, _onFileButton, _offFileButton, pathTitle, _destination, _browseButton, switchRow, _status, help]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    [scroll addSubview:stack];
     for (UIButton *b in @[_onFileButton,_offFileButton]) {
         b.backgroundColor = red; b.tintColor = UIColor.whiteColor;
-        b.layer.cornerRadius = 12; b.contentEdgeInsets = UIEdgeInsetsMake(14,8,14,8);
+        b.layer.cornerRadius = 12;
         [b.heightAnchor constraintGreaterThanOrEqualToConstant:50].active = YES;
     }
     [_destination.heightAnchor constraintEqualToConstant:48].active = YES;
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:22],
-        [stack.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-22],
-        [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-24],
-        [stack.centerYAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.centerYAnchor constant:45]
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:22],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-22],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-44],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:28],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24]
     ]];
     _active = [NSUserDefaults.standardUserDefaults boolForKey:kPantherFileActive];
     _switch.on = _active;
@@ -116,14 +210,23 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller;
     NSURL *url=urls.firstObject; if (!url) return;
     NSFileManager *fm=NSFileManager.defaultManager;
-    [fm createDirectoryAtPath:self.storage withIntermediateDirectories:YES attributes:nil error:nil];
+    [fm createDirectoryAtPath:self.storage withIntermediateDirectories:YES attributes:nil error:NULL];
     NSString *target=[self storedFile:_importSlot==1];
+    NSString *storage = self.storage;
+    if (![[storage stringByResolvingSymlinksInPath] isEqualToString:[self.documents stringByAppendingPathComponent:kPantherFilesFolder]]) {
+        [self updateStatus:@"Carpeta de importación no válida."]; return;
+    }
+    NSDictionary *existing = [fm attributesOfItemAtPath:target error:NULL];
+    if (existing && ![existing[NSFileType] isEqualToString:NSFileTypeRegular]) {
+        [self updateStatus:@"Archivo de importación no válido."]; return;
+    }
     BOOL accessed=[url startAccessingSecurityScopedResource];
-    NSData *data=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
+    NSData *data=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
     if (accessed) [url stopAccessingSecurityScopedResource];
-    BOOL ok=data && [data writeToFile:target options:NSDataWritingAtomic error:nil];
+    BOOL ok=data && [data writeToFile:target options:NSDataWritingAtomic error:NULL];
     [self updateStatus:ok?@"Archivo importado correctamente.":@"No se pudo importar el archivo."];
 }
 - (void)toggleChanged:(UISwitch *)sender {
@@ -131,11 +234,13 @@ static NSString *const kPantherFileActive = @"PantherSwitch.active";
     NSString *target=[self safeDestination];
     if (!target) {
         sender.on=_active;
-        [self updateStatus:@"Indica un nombre de archivo válido en Documents."];
+        [self updateStatus:@"Indica un archivo válido dentro de Documents."];
         return;
     }
     NSString *source=[self storedFile:desired];
-    NSData *data=[NSData dataWithContentsOfFile:source];
+    NSDictionary *sourceAttrs = [NSFileManager.defaultManager attributesOfItemAtPath:source error:NULL];
+    NSString *expectedSource = [[self.documents stringByAppendingPathComponent:kPantherFilesFolder] stringByAppendingPathComponent:source.lastPathComponent];
+    NSData *data = [sourceAttrs[NSFileType] isEqualToString:NSFileTypeRegular] && [[source stringByResolvingSymlinksInPath] isEqualToString:expectedSource] ? [NSData dataWithContentsOfFile:source] : nil;
     if (!data) {
         sender.on=_active;
         [self updateStatus:desired?@"Importa primero el archivo de encendido.":@"Importa primero el archivo de apagado."];
