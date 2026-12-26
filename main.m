@@ -9836,7 +9836,7 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
             [self updateLicenseFromPayload:payload];
             if (firstAuthorization) [self openApps];
         } else {
-            if (status == 401 || status == 403) wq_panther_store(@"session_token", nil);
+            if (status == 401) wq_panther_store(@"session_token", nil);
             NSDictionary *detail = [payload[@"detail"] isKindOfClass:NSDictionary.class] ? payload[@"detail"] : nil;
             BOOL appDisabled = [detail[@"code"] isEqual:@"APP_DISABLED"];
             NSString *message = appDisabled ? @"Aplicación desactivada por el administrador."
