@@ -36,3 +36,9 @@ Verify with a test key: valid key, revoked key, expired key, key bound to a
 second device, no network, session expiration, reopening, and switching key.
 Do not commit test keys or administrative secrets. This is a UI license gate,
 not a rewrite of the app's separate App Intents/Shortcuts or filesystem APIs.
+
+## Global remote app switch
+
+The separate `ultimo-server` change adds authenticated `GET /admin/app/control` and `PUT /admin/app/control` with JSON `{"enabled": false}` (or `true`). This server-side switch is independent of individual keys. When disabled, both `/v1/activate` and authenticated client calls (including `/v1/license/status`) return HTTP 403 with `detail.code == "APP_DISABLED"`. The client shows “Aplicación desactivada por el administrador.” and closes protected navigation when revalidating. It rechecks every 60 seconds and when foregrounded; network failure continues to block access. The server remains the authority; no static local flag is sufficient to enable access. Do not place the admin token in the iOS app or this public repository.
+
+The app and server changes must both be deployed. A modified client with the entire license gate removed can never be made impossible to run solely by putting code in that client; protect server-managed resources and enforce the decision server-side. The licensing UI does not cover every background App Intent entrypoint. Build and device tests remain necessary.
