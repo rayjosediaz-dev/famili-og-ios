@@ -9805,7 +9805,10 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
             }
             [self revalidate]; // Authorize only after the server's status endpoint confirms it.
         } else {
-            [self setAuthorized:NO message:status == 0 ? @"Sin conexión al servidor. Inténtalo de nuevo."
+            NSDictionary *detail = [payload[@"detail"] isKindOfClass:NSDictionary.class] ? payload[@"detail"] : nil;
+            BOOL appDisabled = [detail[@"code"] isEqual:@"APP_DISABLED"];
+            [self setAuthorized:NO message:appDisabled ? @"Aplicación desactivada por el administrador."
+                                          : status == 0 ? @"Sin conexión al servidor. Inténtalo de nuevo."
                                           : status == 426 ? @"El servidor exige actualizar la aplicación."
                                           : @"Key inválida, vencida, revocada o vinculada a otro dispositivo." info:nil];
         }
@@ -9820,11 +9823,13 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
     _checking = YES;
     // Keep the Apps browser open during periodic checks; a denied response closes it.
     _appsButton.enabled = NO;
+    _filesButton.enabled = NO;
     _message.text = @"Comprobando la licencia con ultimo-server…";
     [self requestPath:@"/v1/license/status" method:@"GET" json:nil token:token
           completion:^(NSInteger status, NSDictionary *payload) {
         self->_checking = NO;
         self->_appsButton.enabled = YES;
+        self->_filesButton.enabled = YES;
         if (status == 200 && [payload[@"valid"] isKindOfClass:NSNumber.class] && [payload[@"valid"] boolValue]) {
             BOOL firstAuthorization = !self->_authorized;
             [self setAuthorized:YES message:@"Licencia verificada" info:nil];
@@ -9832,7 +9837,10 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
             if (firstAuthorization) [self openApps];
         } else {
             if (status == 401 || status == 403) wq_panther_store(@"session_token", nil);
-            NSString *message = status == 0 ? @"No se pudo conectar. Acceso bloqueado hasta verificar la licencia."
+            NSDictionary *detail = [payload[@"detail"] isKindOfClass:NSDictionary.class] ? payload[@"detail"] : nil;
+            BOOL appDisabled = [detail[@"code"] isEqual:@"APP_DISABLED"];
+            NSString *message = appDisabled ? @"Aplicación desactivada por el administrador."
+                              : status == 0 ? @"No se pudo conectar. Acceso bloqueado hasta verificar la licencia."
                               : status == 401 ? @"Sesión vencida. Vuelve a validar tu key."
                               : status == 426 ? @"El servidor exige actualizar la aplicación."
                               : @"Licencia no autorizada, vencida o revocada.";
