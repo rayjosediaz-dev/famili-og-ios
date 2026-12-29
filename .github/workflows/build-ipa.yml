@@ -27,11 +27,32 @@ jobs:
           set -euo pipefail
           echo "Runner: $RUNNER_OS / $RUNNER_ARCH"
           sw_vers
-          XCODE_PATH="/Applications/Xcode_26.3.app/Contents/Developer"
-          if [ ! -d "$XCODE_PATH" ]; then
-            echo "::error::Xcode 26.3 was not found on this runner."
-            ls -d /Applications/Xcode*.app || true
-            exit 1
+          # Prefer an iOS 27.4 SDK for beta compatibility checks, but keep
+          # iOS 15 as the deployment target (configured by build.sh).
+          SDK_FOUND=""
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            if [ -d "$app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.4.sdk" ]; then
+              SDK_FOUND="$app"
+              break
+            fi
+          done
+          if [ -n "$SDK_FOUND" ]; then
+            XCODE_PATH="$SDK_FOUND/Contents/Developer"
+            echo "Using SDK 27.4 from $SDK_FOUND"
+          else
+            # macos-26 images may not yet include Xcode 27.4 beta.
+            # Build with the latest available stable Xcode in that case.
+            XCODE_PATH=""
+            for app in /Applications/Xcode*.app; do
+              [ -d "$app/Contents/Developer" ] || continue
+              XCODE_PATH="$app/Contents/Developer"
+            done
+            if [ -z "$XCODE_PATH" ]; then
+              echo "::error::No Xcode installation found."
+              exit 1
+            fi
+            echo "::warning::iOS 27.4 SDK unavailable on runner; device testing on iOS 27.4 is still required."
           fi
           sudo xcode-select -s "$XCODE_PATH"
           xcodebuild -version
