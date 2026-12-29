@@ -10,6 +10,9 @@
     UILabel *_status;
     UITextField *_routeField;
     UITextField *_nameField;
+    UILabel *_routePrefix;
+    UIButton *_pasteButton;
+    UIButton *_localRouteButton;
     UIViewController *_patchListController;
     UILabel *_listStatus;
     UIStackView *_formStack;
@@ -218,6 +221,51 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [field.heightAnchor constraintEqualToConstant:48].active = YES;
     return field;
 }
+// A folder permission covers only a single explicitly named existing file.
+// Do not interpret the name as a relative path or use it to traverse folders.
+- (BOOL)validTargetFileName:(NSString *)name {
+    return [name isKindOfClass:NSString.class] && [self validComponent:name] &&
+        ![name containsString:@"/"];
+}
+- (NSString *)authorizedTarget:(NSURL *)destination directory:(BOOL)directory fileName:(NSString *)fileName {
+    if (!destination.isFileURL) return nil;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *target = destination;
+    if (directory) {
+        if (![self validTargetFileName:fileName] ||
+            ![[fm attributesOfItemAtPath:destination.path error:nil][NSFileType] isEqual:NSFileTypeDirectory]) return nil;
+        target = [destination URLByAppendingPathComponent:fileName isDirectory:NO];
+    }
+    // External targets must already exist and must be regular files (not links,
+    // directories or special files). The caller retains the system permission.
+    NSDictionary *attrs = [fm attributesOfItemAtPath:target.path error:nil];
+    if (![attrs[NSFileType] isEqual:NSFileTypeRegular] ||
+        [attrs[NSFileSize] unsignedLongLongValue] > kMaxFileSize) return nil;
+    return target.path;
+}
+- (void)updateRouteControls {
+    BOOL folder = _selectedDestination && _selectedDestinationIsDirectory;
+    BOOL file = _selectedDestination && !_selectedDestinationIsDirectory;
+    _routePrefix.text = folder ? [NSString stringWithFormat:@"Carpeta: %@", _selectedDestination.lastPathComponent]
+        : file ? @"Archivo de destino autorizado" : @"Documents/Parches/";
+    _routeField.placeholder = folder ? @"Nombre del archivo de destino" : @"Carpeta/archivo.dat";
+    _routeField.enabled = !file;
+    _pasteButton.hidden = file;
+    _localRouteButton.hidden = _selectedDestination == nil;
+}
+- (void)fillFolderFileNameIfPossible {
+    if (!_selectedDestination || !_selectedDestinationIsDirectory || _routeField.text.length) return;
+    NSString *onName = _profile[@"onName"];
+    NSString *offName = _profile[@"offName"];
+    if ([self validTargetFileName:onName] && [onName isEqualToString:offName]) _routeField.text = onName;
+}
+- (BOOL)routeReady {
+    if (_selectedDestination) return !_selectedDestinationIsDirectory || [self validTargetFileName:_routeField.text];
+    return [self normalizedRoute:_routeField.text] != nil;
+}
+- (void)updateCreateButton {
+    _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && [self routeReady];
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Control de archivos";
@@ -239,17 +287,22 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _routeField.text = _profile[@"draftRoute"] ?: @"";
     [_nameField addTarget:self action:@selector(draftChanged) forControlEvents:UIControlEventEditingChanged];
     [_routeField addTarget:self action:@selector(manualRouteChanged) forControlEvents:UIControlEventEditingChanged];
-    UIButton *paste = [self button:@"Pegar" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"clipboard"];
-    [paste addTarget:self action:@selector(pasteRoute) forControlEvents:UIControlEventTouchUpInside];
-    [paste setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [paste setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *routeRow = [[UIStackView alloc] initWithArrangedSubviews:@[_routeField, paste]];
+    _pasteButton = [self button:@"Pegar" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"clipboard"];
+    [_pasteButton addTarget:self action:@selector(pasteRoute) forControlEvents:UIControlEventTouchUpInside];
+    [_pasteButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_pasteButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *routeRow = [[UIStackView alloc] initWithArrangedSubviews:@[_routeField, _pasteButton]];
     routeRow.axis = UILayoutConstraintAxisHorizontal;
     routeRow.spacing = 8;
-    UILabel *prefix = [self label:@"Documents/Parches/" size:13 color:UIColor.lightGrayColor];
+    _routePrefix = [self label:@"Documents/Parches/" size:13 color:UIColor.lightGrayColor];
     UIButton *chooseRoute = [self button:@"Seleccionar ruta" color:red icon:@"folder.badge.plus"];
     [chooseRoute addTarget:self action:@selector(selectRoute) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[prefix, routeRow, chooseRoute]];
+    UIButton *chooseFile = [self button:@"Seleccionar archivo de destino" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"doc"];
+    [chooseFile addTarget:self action:@selector(selectDestinationFile) forControlEvents:UIControlEventTouchUpInside];
+    _localRouteButton = [self button:@"Usar ruta local" color:[UIColor colorWithWhite:0.19 alpha:1] icon:@"folder"];
+    [_localRouteButton addTarget:self action:@selector(useLocalRoute) forControlEvents:UIControlEventTouchUpInside];
+    _localRouteButton.hidden = YES;
+    UIStackView *routeBody = [[UIStackView alloc] initWithArrangedSubviews:@[_routePrefix, routeRow, chooseRoute, chooseFile, _localRouteButton]];
     routeBody.axis = UILayoutConstraintAxisVertical;
     routeBody.spacing = 7;
     _createButton = [self button:@"Crear patch" color:red icon:@"plus"];
@@ -285,28 +338,44 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [self refresh:_migrationBlocked ? @"No se pudo trasladar el patch anterior. Sus archivos se conservaron." : nil];
 }
 - (void)manualRouteChanged {
-    _selectedDestination = nil;
     [self draftChanged];
 }
 - (void)draftChanged {
     _profile[@"draftName"] = _nameField.text ?: @"";
-    _profile[@"draftRoute"] = _routeField.text ?: @"";
+    // The authorization is saved only when the patch is created. Never restore
+    // a previously picked absolute path as an editable, unapproved local path.
+    _profile[@"draftRoute"] = _selectedDestination ? @"" : (_routeField.text ?: @"");
     [self save];
-    _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
+    [self updateCreateButton];
 }
-- (void)selectRoute {
+- (void)pickDestinationType:(UTType *)type {
     if (_migrationBlocked || self.presentedViewController) return;
     [self.view endEditing:YES];
-    // Import-only documents and user-approved directories can be selected here.
+    // Native Files picker: only folders/documents explicitly exposed by iOS.
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeFolder, UTTypeItem] asCopy:NO];
+        initForOpeningContentTypes:@[type] asCopy:NO];
+    if (_selectedDestination && _selectedDestinationIsDirectory) picker.directoryURL = _selectedDestination;
     picker.delegate = self;
     picker.allowsMultipleSelection = NO;
     _importSlot = 0;
     [self presentViewController:picker animated:YES completion:nil];
 }
-- (void)pasteRoute {
+- (void)selectRoute {
+    [self pickDestinationType:UTTypeFolder];
+}
+- (void)selectDestinationFile {
+    [self pickDestinationType:UTTypeData];
+}
+- (void)useLocalRoute {
     _selectedDestination = nil;
+    _selectedDestinationIsDirectory = NO;
+    _routeField.text = @"";
+    [self updateRouteControls];
+    [self draftChanged];
+    [self refresh:nil];
+}
+- (void)pasteRoute {
+    if (_selectedDestination && !_selectedDestinationIsDirectory) return;
     NSString *value = UIPasteboard.generalPasteboard.string;
     if (value.length) _routeField.text = value;
     [self draftChanged];
@@ -385,7 +454,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         menu.menu = [UIMenu menuWithTitle:@"" children:@[replace, remove]];
         menu.showsMenuAsPrimaryAction = YES;
     }
-    _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
+    [self updateCreateButton];
     _status.text = message ?: @"";
     _status.hidden = _status.text.length == 0;
     _listStatus.text = message ?: @"";
@@ -407,18 +476,21 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if (!url || _migrationBlocked) return;
     if (_importSlot == 0) {
         BOOL accessed = [url startAccessingSecurityScopedResource];
-        NSNumber *directory = nil;
-        [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:nil];
-        BOOL isDirectory = directory.boolValue;
-        NSString *displayName = url.lastPathComponent ?: @"";
-        if (accessed) [url stopAccessingSecurityScopedResource];
-        if (!displayName.length) { [self refresh:@"No se pudo seleccionar el destino."]; return; }
+        if (!accessed) { [self refresh:@"iOS no concedió acceso al destino seleccionado."]; return; }
+        NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil];
+        BOOL isDirectory = [attrs[NSFileType] isEqual:NSFileTypeDirectory];
+        BOOL isFile = [attrs[NSFileType] isEqual:NSFileTypeRegular];
+        [url stopAccessingSecurityScopedResource];
+        if (!url.isFileURL || !url.lastPathComponent.length || (!isDirectory && !isFile)) {
+            [self refresh:@"No se pudo seleccionar el destino."]; return;
+        }
         _selectedDestination = url;
         _selectedDestinationIsDirectory = isDirectory;
-        // Display the chosen URL; persistence is handled at patch creation.
-        _routeField.text = url.path;
+        _routeField.text = isDirectory ? @"" : url.lastPathComponent;
+        [self fillFolderFileNameIfPossible];
+        [self updateRouteControls];
         [self draftChanged];
-        [self refresh:@"Destino seleccionado. Se respetarán los permisos de iOS."];
+        [self refresh:isDirectory ? @"Carpeta seleccionada. Indica el nombre del archivo que se reemplazará." : @"Archivo de destino seleccionado."];
         return;
     }
     if (![self ensureStorage]) { [self refresh:@"No se pudo abrir el almacenamiento local."]; return; }
@@ -431,7 +503,8 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         return;
     }
     _profile[[self nameKey:on]] = url.lastPathComponent;
-    [self save];
+    [self fillFolderFileNameIfPossible];
+    [self draftChanged];
     [self refresh:@"Archivo importado."];
 }
 - (void)removeSource:(BOOL)on {
@@ -446,15 +519,21 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 - (void)createPatch {
     [self.view endEditing:YES];
     if (_migrationBlocked || ![self ready:YES] || ![self ready:NO]) return;
-    NSString *route = _selectedDestination ? _selectedDestination.path : [self normalizedRoute:_routeField.text];
-    if (!route) { [self refresh:@"Escribe una ruta válida dentro de Documents/Parches o selecciona un destino autorizado."]; return; }
+    NSString *route = nil;
     NSData *bookmark = nil;
+    NSString *fileName = _selectedDestinationIsDirectory ? _routeField.text : nil;
     if (_selectedDestination) {
         BOOL accessed = [_selectedDestination startAccessingSecurityScopedResource];
-        bookmark = [_selectedDestination bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-        if (accessed) [_selectedDestination stopAccessingSecurityScopedResource];
+        if (!accessed) { [self refresh:@"iOS no concedió acceso al destino seleccionado."]; return; }
+        route = [self authorizedTarget:_selectedDestination directory:_selectedDestinationIsDirectory fileName:fileName];
+        if (route) bookmark = [_selectedDestination bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+        [_selectedDestination stopAccessingSecurityScopedResource];
+        if (!route) { [self refresh:@"El destino debe ser un archivo existente y autorizado de hasta 128 MB."]; return; }
         if (!bookmark.length) { [self refresh:@"No se pudo conservar el permiso del destino."]; return; }
+    } else {
+        route = [self normalizedRoute:_routeField.text];
     }
+    if (!route) { [self refresh:@"Escribe una ruta válida dentro de Documents/Parches o selecciona un destino autorizado."]; return; }
     for (NSDictionary *existing in _patches) {
         if ([existing[@"route"] caseInsensitiveCompare:route] == NSOrderedSame) {
             [self refresh:@"Ya existe un patch para ese destino."]; return;
@@ -469,6 +548,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if (bookmark) {
         patch[@"destinationBookmark"] = bookmark;
         patch[@"destinationIsDirectory"] = @(_selectedDestinationIsDirectory);
+        if (_selectedDestinationIsDirectory) patch[@"destinationFileName"] = fileName;
     }
     if (![self copyDraftToPatch:patch includeBackup:NO]) {
         [self refresh:@"No se pudo guardar el patch."]; return;
@@ -478,6 +558,8 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _nameField.text = @"";
     _routeField.text = @"";
     _selectedDestination = nil;
+    _selectedDestinationIsDirectory = NO;
+    [self updateRouteControls];
     [self draftChanged];
     [self refresh:@"Patch creado y guardado."];
     [self showPatches];
@@ -498,13 +580,14 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if ([bookmark isKindOfClass:NSData.class]) {
         BOOL stale = NO;
         destination = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
-        if (!destination || stale || [patch[@"destinationIsDirectory"] boolValue]) {
-            [self refresh:@"Selecciona un archivo de destino válido; las carpetas no se sobrescriben."];
+        if (!destination || stale) {
+            [self refresh:@"El permiso del destino ya no está disponible."];
             return;
         }
         securityAccess = [destination startAccessingSecurityScopedResource];
-        if (!securityAccess) { [self refresh:@"iOS no concedió acceso al archivo seleccionado."]; return; }
-        target = destination.path;
+        if (!securityAccess) { [self refresh:@"iOS no concedió acceso al destino seleccionado."]; return; }
+        target = [self authorizedTarget:destination directory:[patch[@"destinationIsDirectory"] boolValue]
+                               fileName:patch[@"destinationFileName"]];
     } else {
         target = [self targetForRoute:patch[@"route"] createFolders:!already];
     }
@@ -554,12 +637,13 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if ([bookmark isKindOfClass:NSData.class]) {
         BOOL stale = NO;
         destination = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil bookmarkDataIsStale:&stale error:nil];
-        if (!destination || stale || [patch[@"destinationIsDirectory"] boolValue]) {
+        if (!destination || stale) {
             [self refresh:@"No se pudo recuperar el acceso al archivo original."]; return NO;
         }
         securityAccess = [destination startAccessingSecurityScopedResource];
         if (!securityAccess) { [self refresh:@"iOS no concedió acceso al archivo original."]; return NO; }
-        target = destination.path;
+        target = [self authorizedTarget:destination directory:[patch[@"destinationIsDirectory"] boolValue]
+                               fileName:patch[@"destinationFileName"]];
     } else {
         target = [self targetForRoute:patch[@"route"] createFolders:NO];
     }
