@@ -1,0 +1,22 @@
+name: Verificar módulo de patches autorizados
+on:
+  push:
+    branches: [panther-patches-autorizados-20261229]
+    paths:
+      - WQPantherFiles.m
+      - .github/workflows/check-authorized-patches.yml
+permissions:
+  contents: read
+jobs:
+  compile-module:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar únicamente WQPantherFiles.m con el SDK de iOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -isysroot "$SDK" -fobjc-arc -fblocks -c WQPantherFiles.m -o "$RUNNER_TEMP/WQPantherFiles.o"
+          test -s "$RUNNER_TEMP/WQPantherFiles.o"
