@@ -12,7 +12,12 @@ folder = main.split("@implementation WQDirViewController", 1)[1].split("\n@end",
 assert 'UIButton *_appsButton;' in gate
 assert '_appsButton.hidden = !yes;' in gate
 assert 'if (firstAuthorization) [self openApps];' in gate
-assert 'pushViewController:[WQAppsViewController new]' in gate
+assert 'WQAppsViewController *apps = [WQAppsViewController new];' in gate
+assert 'pushViewController:apps animated:YES' in gate
+assert 'apps.pantherOpenPatches = ^{' in gate
+assert 'owner.navigationController.topViewController != source' in gate
+assert 'owner->_licenseHasExpiry && !owner->_licensePermanent' in gate
+assert 'owner.navigationController pushViewController:[WQPantherFilesViewController new]' in gate
 assert 'if (!_authorized || _checking || self.navigationController.topViewController != self) return;' in gate
 assert 'popToRootViewControllerAnimated:NO' in gate
 assert '_routeField' not in gate
@@ -44,4 +49,18 @@ assert (ROOT / "PantherBackgrounds/menu.jpg").is_file()
 assert (ROOT / "PantherBackgrounds/login.jpg").is_file()
 assert 'https://panther-servidor.onrender.com' in main
 assert 'requestPath:@"/v1/license/status"' in main
-print("Panther Apps entry and nested wallpaper checks passed.")
+apps = (ROOT / "WQApps.m").read_text(encoding="utf-8")
+patches = (ROOT / "WQPantherFiles.m").read_text(encoding="utf-8")
+assert 'action:@selector(openPantherPatches)' in apps
+assert 'if (self.pantherOpenPatches) self.pantherOpenPatches();' in apps
+assert 'pickDestinationType:UTTypeFolder' in patches
+assert 'initForOpeningContentTypes:@[type] asCopy:NO' in patches
+assert '![name containsString:@"/"]' in patches
+assert 'URLByAppendingPathComponent:fileName isDirectory:NO' in patches
+assert 'patch[@"destinationFileName"] = fileName' in patches
+assert 'patch[@"destinationBookmark"] = bookmark' in patches
+assert patches.count('authorizedTarget:destination directory:[patch[@"destinationIsDirectory"] boolValue]') == 2
+assert 'startAccessingSecurityScopedResource' in patches
+assert 'wq_grant(' not in patches
+assert '/private/var/mobile/Containers/' not in patches
+print("Panther Apps entry, authorized patch destinations and nested wallpaper checks passed.")

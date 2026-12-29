@@ -9860,7 +9860,19 @@ static BOOL wq_panther_store(NSString *account, NSString *value)
 {
     if (!_authorized || _checking || self.navigationController.topViewController != self) return;
     if (_licenseHasExpiry && !_licensePermanent && [_licenseExpiry timeIntervalSinceNow] <= 0) return;
-    [self.navigationController pushViewController:[WQAppsViewController new] animated:YES];
+    WQAppsViewController *apps = [WQAppsViewController new];
+    __weak typeof(self) weakSelf = self;
+    __weak WQAppsViewController *weakApps = apps;
+    apps.pantherOpenPatches = ^{
+        typeof(self) owner = weakSelf;
+        WQAppsViewController *source = weakApps;
+        if (!owner || !source || !owner->_authorized || owner->_checking ||
+            owner.navigationController.topViewController != source) return;
+        if (owner->_licenseHasExpiry && !owner->_licensePermanent &&
+            [owner->_licenseExpiry timeIntervalSinceNow] <= 0) return;
+        [owner.navigationController pushViewController:[WQPantherFilesViewController new] animated:YES];
+    };
+    [self.navigationController pushViewController:apps animated:YES];
 }
 
 @end
