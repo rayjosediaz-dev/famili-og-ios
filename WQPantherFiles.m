@@ -1,5 +1,5 @@
-// Local file profiles. All generated paths stay in this app's Documents/Parches.
-// No WQAccess or cross-container file operations are used here.
+// Local file profiles. Manual paths stay in this app's Documents/Parches.
+// Other documents require explicit permission from the system document picker.
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -10,8 +10,8 @@
     UILabel *_status;
     UITextField *_routeField;
     UITextField *_nameField;
-    UIViewController *_patchListController;
-    UILabel *_listStatus;
+    UIStackView *_editorStack;
+    UIStackView *_menuStack;
     UIStackView *_formStack;
     UIStackView *_listStack;
     NSMutableArray<NSMutableDictionary *> *_patches;
@@ -22,10 +22,9 @@
     UIButton *_offMenu;
     UIButton *_createButton;
     NSInteger _importSlot;
-    // A selected file is staged in the app sandbox; folder selections use a
-    // security-scoped bookmark, never an unapproved container path.
+    // Only one file selected by the system picker is authorized.
+    // Manual paths stay within the dedicated local Documents/Parches folder.
     NSURL *_selectedDestination;
-    BOOL _selectedDestinationIsDirectory;
     NSMutableDictionary *_profile;
 }
 
@@ -220,7 +219,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Control de archivos";
+    self.title = @"Mis patches";
     self.view.backgroundColor = UIColor.blackColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _profile = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kProfile] mutableCopy] ?: [NSMutableDictionary new];
@@ -257,11 +256,23 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _formStack = [[UIStackView alloc] initWithArrangedSubviews:@[on, off, [self card:@"NOMBRE" body:_nameField], [self card:@"RUTA DEL PATCH" body:routeBody], _createButton]];
     _formStack.axis = UILayoutConstraintAxisVertical;
     _formStack.spacing = 12;
-    UIButton *openPatches = [self button:@"Mis patches" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"folder"];
+    UIButton *openPatches = [self button:@"Mis patches" color:[UIColor colorWithWhite:0.16 alpha:1] icon:@"chevron.backward"];
     [openPatches addTarget:self action:@selector(showPatches) forControlEvents:UIControlEventTouchUpInside];
+    _editorStack = [[UIStackView alloc] initWithArrangedSubviews:@[_formStack, openPatches]];
+    _editorStack.axis = UILayoutConstraintAxisVertical;
+    _editorStack.spacing = 14;
+    UIButton *newPatch = [self button:@"Crear patch" color:red icon:@"doc.badge.plus"];
+    [newPatch addTarget:self action:@selector(showCreatePatch) forControlEvents:UIControlEventTouchUpInside];
+    _listStack = [UIStackView new];
+    _listStack.axis = UILayoutConstraintAxisVertical;
+    _listStack.spacing = 12;
+    _menuStack = [[UIStackView alloc] initWithArrangedSubviews:@[newPatch, _listStack]];
+    _menuStack.axis = UILayoutConstraintAxisVertical;
+    _menuStack.spacing = 14;
+    _editorStack.hidden = YES;
     _status = [self label:@"" size:14 color:UIColor.lightGrayColor];
     _status.textAlignment = NSTextAlignmentCenter;
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_formStack, openPatches, _status]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[_menuStack, _editorStack, _status]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 14;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -297,9 +308,9 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 - (void)selectRoute {
     if (_migrationBlocked || self.presentedViewController) return;
     [self.view endEditing:YES];
-    // Import-only documents and user-approved directories can be selected here.
+    // Select one editable document using the official iOS picker.
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeFolder, UTTypeItem] asCopy:NO];
+        initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
     picker.delegate = self;
     picker.allowsMultipleSelection = NO;
     _importSlot = 0;
@@ -313,57 +324,17 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
 }
 - (void)showPatches {
     [self.view endEditing:YES];
-    if (_patchListController || self.presentedViewController) return;
-    UIViewController *controller = [UIViewController new];
-    controller.title = @"Mis patches";
-    controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    controller.view.backgroundColor = UIColor.blackColor;
-    controller.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Volver" style:UIBarButtonItemStylePlain target:self action:@selector(closePatches)];
-    _patchListController = controller;
-
-    _listStack = [[UIStackView alloc] init];
-    _listStack.axis = UILayoutConstraintAxisVertical;
-    _listStack.spacing = 12;
-    _listStatus = [self label:@"" size:14 color:UIColor.lightGrayColor];
-    _listStatus.textAlignment = NSTextAlignmentCenter;
-    _listStatus.hidden = YES;
-    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[_listStack, _listStatus]];
-    content.axis = UILayoutConstraintAxisVertical;
-    content.spacing = 14;
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    UIScrollView *scroll = [UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    [controller.view addSubview:scroll];
-    [scroll addSubview:content];
-    UILayoutGuide *safe = controller.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [content.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],
-        [content.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
-        [content.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
-        [content.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
-        [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
-    ]];
+    self.title = @"Mis patches";
+    _editorStack.hidden = YES;
+    _menuStack.hidden = NO;
     [self rebuildList];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    nav.navigationBar.tintColor = UIColor.whiteColor;
-    [self presentViewController:nav animated:YES completion:nil];
 }
-- (void)closePatches {
-    if (!_patchListController) return;
-    __weak typeof(self) weakSelf = self;
-    [_patchListController dismissViewControllerAnimated:YES completion:^{
-        typeof(self) owner = weakSelf;
-        if (!owner) return;
-        owner->_patchListController = nil;
-        owner->_listStack = nil;
-        owner->_listStatus = nil;
-    }];
+- (void)showCreatePatch {
+    if (_migrationBlocked || self.presentedViewController) return;
+    self.title = @"Crear patch";
+    _menuStack.hidden = YES;
+    _editorStack.hidden = NO;
+    [self refresh:nil];
 }
 - (void)refresh:(NSString *)message {
     for (NSNumber *slot in @[@YES, @NO]) {
@@ -388,8 +359,6 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     _createButton.enabled = !_migrationBlocked && [self ready:YES] && [self ready:NO] && _routeField.text.length > 0;
     _status.text = message ?: @"";
     _status.hidden = _status.text.length == 0;
-    _listStatus.text = message ?: @"";
-    _listStatus.hidden = _listStatus.text.length == 0;
     [self rebuildList];
 }
 - (void)importOn { [self importSlot:1]; }
@@ -407,14 +376,14 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     if (!url || _migrationBlocked) return;
     if (_importSlot == 0) {
         BOOL accessed = [url startAccessingSecurityScopedResource];
-        NSNumber *directory = nil;
-        [url getResourceValue:&directory forKey:NSURLIsDirectoryKey error:nil];
-        BOOL isDirectory = directory.boolValue;
-        NSString *displayName = url.lastPathComponent ?: @"";
+        NSNumber *regular = nil;
+        NSNumber *link = nil;
+        BOOL valid = accessed && [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil] &&
+            [url getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:nil] &&
+            regular.boolValue && !link.boolValue;
         if (accessed) [url stopAccessingSecurityScopedResource];
-        if (!displayName.length) { [self refresh:@"No se pudo seleccionar el destino."]; return; }
+        if (!valid) { [self refresh:@"Selecciona un archivo normal con permiso de edición de iOS."]; return; }
         _selectedDestination = url;
-        _selectedDestinationIsDirectory = isDirectory;
         // Display the chosen URL; persistence is handled at patch creation.
         _routeField.text = url.path;
         [self draftChanged];
@@ -451,8 +420,9 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     NSData *bookmark = nil;
     if (_selectedDestination) {
         BOOL accessed = [_selectedDestination startAccessingSecurityScopedResource];
+        if (!accessed) { [self refresh:@"iOS no concedió acceso al destino. Selecciónalo de nuevo."]; return; }
         bookmark = [_selectedDestination bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-        if (accessed) [_selectedDestination stopAccessingSecurityScopedResource];
+        [_selectedDestination stopAccessingSecurityScopedResource];
         if (!bookmark.length) { [self refresh:@"No se pudo conservar el permiso del destino."]; return; }
     }
     for (NSDictionary *existing in _patches) {
@@ -468,7 +438,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         @"applied": @NO, @"active": @NO, @"originalExists": @NO} mutableCopy];
     if (bookmark) {
         patch[@"destinationBookmark"] = bookmark;
-        patch[@"destinationIsDirectory"] = @(_selectedDestinationIsDirectory);
+        patch[@"destinationIsDirectory"] = @NO;
     }
     if (![self copyDraftToPatch:patch includeBackup:NO]) {
         [self refresh:@"No se pudo guardar el patch."]; return;
@@ -590,8 +560,7 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     [alert addAction:[UIAlertAction actionWithTitle:@"Eliminar" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
         [weakSelf deletePatch:patch];
     }]];
-    UIViewController *presenter = _patchListController ?: self;
-    [presenter presentViewController:alert animated:YES completion:nil];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)deletePatch:(NSMutableDictionary *)patch {
     if (![_patches containsObject:patch] || ![self restorePatch:patch]) return;
@@ -643,6 +612,28 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         [_listStack addArrangedSubview:row];
     }
 }
+- (void)renamePatch:(NSMutableDictionary *)patch {
+    UIAlertController *dialog = [UIAlertController alertControllerWithTitle:@"Cambiar nombre"
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [dialog addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.text = patch[@"name"];
+        field.placeholder = @"Nombre del patch";
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [dialog addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakDialog = dialog;
+    [dialog addAction:[UIAlertAction actionWithTitle:@"Guardar" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        typeof(self) owner = weakSelf;
+        if (!owner || ![owner->_patches containsObject:patch]) return;
+        NSString *name = [weakDialog.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!name.length || name.length > 120) { [owner refresh:@"Escribe un nombre de 1 a 120 caracteres."]; return; }
+        patch[@"name"] = name;
+        [owner savePatches];
+        [owner refresh:@"Nombre actualizado."];
+    }]];
+    [self presentViewController:dialog animated:YES completion:nil];
+}
 - (void)patchRecoveryHeld:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) return;
     NSInteger index = gesture.view.tag;
@@ -650,6 +641,9 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
     NSMutableDictionary *patch = _patches[(NSUInteger)index];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:patch[@"name"] message:@"Eliminar el patch restaura primero el destino original, si se había utilizado." preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cambiar nombre" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [weakSelf renamePatch:patch];
+    }]];
     if ([patch[@"applied"] boolValue]) {
         [alert addAction:[UIAlertAction actionWithTitle:@"Restaurar original" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
             [weakSelf restorePatch:patch];
@@ -659,6 +653,6 @@ static const unsigned long long kMaxFileSize = 128ULL * 1024 * 1024;
         [weakSelf deletePatch:patch];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
-    [_patchListController presentViewController:alert animated:YES completion:nil];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 @end
