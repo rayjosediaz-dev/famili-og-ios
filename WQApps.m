@@ -1679,6 +1679,26 @@ static BOOL wq_dir_size_cancellable(NSString *dir, NSString *taskID, WQScanCance
     self.navigationItem.prompt = nil;
     self.tableView.tableHeaderView = nil;
     self.tableView.tableFooterView = [UIView new];
+    if (self.pantherOpenPatches) {
+        UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 76)];
+        UIButtonConfiguration *config = [UIButtonConfiguration filledButtonConfiguration];
+        config.title = @"Patches";
+        config.image = [UIImage systemImageNamed:@"power"];
+        config.imagePadding = 8;
+        config.baseBackgroundColor = [UIColor colorWithRed:0.72 green:0.04 blue:0.1 alpha:1];
+        config.baseForegroundColor = UIColor.whiteColor;
+        UIButton *patches = [UIButton buttonWithConfiguration:config primaryAction:nil];
+        patches.translatesAutoresizingMaskIntoConstraints = NO;
+        [patches addTarget:self action:@selector(openPantherPatches) forControlEvents:UIControlEventTouchUpInside];
+        [footer addSubview:patches];
+        [NSLayoutConstraint activateConstraints:@[
+            [patches.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+            [patches.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+            [patches.centerYAnchor constraintEqualToAnchor:footer.centerYAnchor],
+            [patches.heightAnchor constraintGreaterThanOrEqualToConstant:48]
+        ]];
+        self.tableView.tableFooterView = footer;
+    }
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.backgroundColor = UIColor.blackColor;
     self.tableView.sectionHeaderTopPadding = 0;
@@ -1706,6 +1726,12 @@ static BOOL wq_dir_size_cancellable(NSString *dir, NSString *taskID, WQScanCance
     [super traitCollectionDidChange:previous];
     if (previous && previous.horizontalSizeClass != self.traitCollection.horizontalSizeClass)
         [self scanTaskChanged:nil];
+}
+
+- (void)openPantherPatches
+{
+    if (self.navigationController.topViewController != self || _openingPantherFolder) return;
+    if (self.pantherOpenPatches) self.pantherOpenPatches();
 }
 
 // Pull to refresh: rescan the containers instead of reusing the shared scan,
